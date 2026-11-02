@@ -113,7 +113,7 @@ export function ChatInput({ value, onChange, onSend, busy, awaitingApproval, sho
             disabled={awaitingApproval}
             placeholder={placeholder}
             aria-describedby="analyst-input-hint"
-            className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-6 text-ink placeholder:text-ink-muted focus:outline-none disabled:cursor-not-allowed"
+            className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[0.9375rem] leading-6 text-ink placeholder:text-ink-muted focus:outline-none disabled:cursor-not-allowed"
           />
           <button
             type="submit"

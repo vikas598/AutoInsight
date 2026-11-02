@@ -28,10 +28,10 @@ interface Props {
 
 export function MetricCard({ label, icon: Icon, value, caption, delta, deltaNote, loading, unavailable }: Props) {
   return (
-    <section className="card flex min-h-[148px] flex-col p-5" aria-label={label} aria-busy={loading}>
+    <section className="card lift group flex min-h-[148px] flex-col p-5" aria-label={label} aria-busy={loading}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium text-ink-secondary">{label}</h3>
-        <Icon className="h-4 w-4 text-ink-muted" aria-hidden />
+        <Icon className="h-4 w-4 text-ink-muted transition-[color,transform] duration-300 group-hover:scale-110 group-hover:text-primary" aria-hidden />
       </div>
 
       {loading ? (
@@ -41,12 +41,13 @@ export function MetricCard({ label, icon: Icon, value, caption, delta, deltaNote
         </div>
       ) : unavailable || value === null ? (
         <>
-          <p className="mt-2 text-[28px] font-semibold leading-tight text-ink-muted">—</p>
+          <p className="mt-2 text-[1.75rem] font-semibold leading-tight text-ink-muted">—</p>
           <p className="mt-1 text-xs text-ink-muted">{unavailable ?? "Not available"}</p>
         </>
       ) : (
         <>
-          <p className="mt-2 text-[28px] font-semibold leading-tight tracking-tight text-ink tabular-nums">{value}</p>
+          {/* Keyed by value so a new figure (e.g. after a period change) fades in */}
+          <p key={value} className="mt-2 animate-fade-up text-[1.75rem] font-semibold leading-tight tracking-tight text-ink tabular-nums">{value}</p>
           {caption && <p className="mt-1 text-xs leading-snug text-ink-muted">{caption}</p>}
           <div className="mt-auto pt-3">
             {delta ? <Delta {...delta} /> : deltaNote ? <p className="text-xs text-ink-muted">{deltaNote}</p> : null}

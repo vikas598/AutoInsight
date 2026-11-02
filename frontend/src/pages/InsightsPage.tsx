@@ -136,7 +136,10 @@ function Workspace({ state, onAsk }: { state: InsightsState; onAsk: (q: string) 
           </span>
         )}
       </header>
-      {body}
+      {/* Keyed by what is shown so each state change fades in */}
+      <div key={`${selected}-${inFlight?.kind === selected ? "running" : current?.finishedAt ?? "empty"}`} className="animate-fade-up">
+        {body}
+      </div>
     </section>
   );
 }

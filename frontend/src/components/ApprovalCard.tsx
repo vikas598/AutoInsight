@@ -38,7 +38,7 @@ export function ApprovalCard({ assessment, onDecide, submitting, disabled, error
   return (
     <section
       aria-labelledby="approval-heading"
-      className="overflow-hidden rounded-card border border-warning/40 bg-surface shadow-card"
+      className="animate-scale-in overflow-hidden rounded-card border border-warning/40 bg-surface shadow-card [animation-delay:150ms]"
     >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-warning/25 bg-warning-soft px-4 py-3">
         <div className="flex items-start gap-2.5">
@@ -47,11 +47,11 @@ export function ApprovalCard({ assessment, onDecide, submitting, disabled, error
             <p className="text-2xs font-semibold uppercase tracking-wider text-warning">
               Proposed change · not yet executed
             </p>
-            <h3 id="approval-heading" className="mt-0.5 text-[15px] font-semibold text-ink">
+            <h3 id="approval-heading" className="mt-0.5 text-[0.9375rem] font-semibold text-ink">
               <span className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-xs ${OPERATION_STYLE[operation] ?? "bg-surface-sunken text-ink-secondary"}`}>
                 {operation}
               </span>
-              on <code className="font-mono text-[14px]">{target_table}</code>
+              on <code className="font-mono text-[0.875rem]">{target_table}</code>
               <span className="ml-1 font-normal text-ink-secondary">· {plural(affected_rows, "row")} affected</span>
             </h3>
           </div>
@@ -66,7 +66,7 @@ export function ApprovalCard({ assessment, onDecide, submitting, disabled, error
       <div className="space-y-4 px-4 py-4">
         <div>
           <div className="eyebrow mb-1.5">Statement</div>
-          <pre className="max-h-48 overflow-auto rounded-control bg-navy-950 px-3.5 py-3 font-mono text-[12px] leading-relaxed text-navy-100">
+          <pre className="max-h-48 overflow-auto rounded-control bg-navy-950 px-3.5 py-3 font-mono text-[0.75rem] leading-relaxed text-navy-100">
             <code className="whitespace-pre-wrap break-words">{sql}</code>
           </pre>
         </div>

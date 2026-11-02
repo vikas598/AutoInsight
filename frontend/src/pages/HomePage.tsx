@@ -1,6 +1,5 @@
 // HomePage — the public entry point (#/ and any unknown address). Sits
-// outside the app frame. Its only API request is the Overview aggregates
-// used by the live preview, shared with (and cached for) the Overview page.
+// outside the app frame and makes no API requests.
 
 import { useEffect } from "react";
 import { ArrowRight } from "lucide-react";
@@ -8,24 +7,21 @@ import { HomeHeader, type SectionLink } from "../components/home/HomeHeader";
 import { Hero } from "../components/home/Hero";
 import { HOME_IMAGES } from "../components/home/homeImages";
 import { ChallengeSection, FeatureGrid, HowItWorks } from "../components/home/InfoSections";
-import { ProductPreview } from "../components/home/ProductPreview";
+import { Reveal } from "../components/ui/Reveal";
 import type { AnalysisKind } from "../hooks/useInsights";
-import type { OverviewState } from "../hooks/useOverview";
 import type { RouteId } from "../navigation";
 
 const SECTIONS: SectionLink[] = [
   { id: "features", label: "Features" },
   { id: "how-it-works", label: "How it works" },
-  { id: "preview", label: "Preview" },
 ];
 
 interface Props {
-  preview: OverviewState;
   onOpen: (route: RouteId) => void;
   onOpenAnalysis: (kind: AnalysisKind) => void;
 }
 
-export function HomePage({ preview, onOpen, onOpenAnalysis }: Props) {
+export function HomePage({ onOpen, onOpenAnalysis }: Props) {
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
   const scrollTo = (id: string) => {
@@ -41,7 +37,6 @@ export function HomePage({ preview, onOpen, onOpenAnalysis }: Props) {
         <ChallengeSection />
         <HowItWorks />
         <FeatureGrid onOpen={onOpen} onOpenAnalysis={onOpenAnalysis} />
-        <ProductPreview preview={preview} onOpen={onOpen} />
         <FinalCta onOpen={onOpen} />
       </main>
       <footer className="bg-navy-950 px-4 py-6 text-center text-xs text-navy-300">
@@ -59,7 +54,7 @@ function FinalCta({ onOpen }: { onOpen: (route: RouteId) => void }) {
       <div aria-hidden className={`absolute inset-0 -z-10 ${photo
         ? "bg-gradient-to-r from-navy-950 via-navy-950/85 to-navy-950/20"
         : "bg-[radial-gradient(ellipse_at_85%_50%,rgb(37_99_235/0.3),transparent_55%)]"}`} />
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-4 py-14 sm:px-6">
+      <Reveal className="stagger mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-4 py-14 sm:px-6">
         <div className="max-w-xl">
           <h2 id="cta-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">
             Ready to turn your dealership data into decisions?
@@ -70,10 +65,10 @@ function FinalCta({ onOpen }: { onOpen: (route: RouteId) => void }) {
           <button
             type="button"
             onClick={() => onOpen("overview")}
-            className="focus-ring-navy inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-sm font-semibold text-white shadow-raised transition-colors hover:bg-primary-hover"
+            className="focus-ring-navy group inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-sm font-semibold text-white shadow-raised transition-[background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-primary-hover hover:shadow-[0_10px_30px_-8px_rgb(37_99_235/0.7)] active:translate-y-0"
           >
             Open AutoInsight
-            <ArrowRight className="h-4 w-4" aria-hidden />
+            <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" aria-hidden />
           </button>
           <button
             type="button"
@@ -83,7 +78,7 @@ function FinalCta({ onOpen }: { onOpen: (route: RouteId) => void }) {
             Ask the AI Analyst
           </button>
         </div>
-      </div>
+      </Reveal>
     </section>
   );
 }

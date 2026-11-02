@@ -79,8 +79,8 @@ export function SettingsPanel({ status, health }: { status: SystemStatus; health
 
       <Group title="Language model" rows={[
         ["Provider", <span className="capitalize">{llm.provider}</span>],
-        ["Main model", <span className="font-mono text-[13px]">{llm.model ?? "—"}</span>],
-        ["Fast model", <span className="font-mono text-[13px]">{llm.fast_model ?? "—"}</span>],
+        ["Main model", <span className="font-mono text-[0.8125rem]">{llm.model ?? "—"}</span>],
+        ["Fast model", <span className="font-mono text-[0.8125rem]">{llm.fast_model ?? "—"}</span>],
         ["API key", <State tone={llm.api_key_configured ? "ok" : "warn"}>{llm.api_key_configured ? "Configured" : "Not configured"}</State>],
         ["Endpoint", llm.custom_endpoint ? "Custom endpoint" : "Provider default"],
       ]} />

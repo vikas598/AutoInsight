@@ -61,7 +61,7 @@ export function OverviewPage({ state, onAsk }: Props) {
                 <div className="card h-[420px] animate-pulse bg-surface" />
               </div>
             ) : data && data.period ? (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+              <div className="stagger grid grid-cols-1 gap-6 lg:grid-cols-3">
                 <div className="min-w-0 lg:col-span-2">
                   <SalesTrendChart monthly={data.monthly} periodLabel={periodText(data.period)} />
                 </div>
@@ -73,7 +73,7 @@ export function OverviewPage({ state, onAsk }: Props) {
               </p>
             )}
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="stagger grid grid-cols-1 gap-6 lg:grid-cols-3">
               {data ? <InventoryOverview inventory={data.inventory} /> : <div className="card h-72 animate-pulse" aria-hidden />}
               <div className="min-w-0 lg:col-span-2">
                 <RecentActivity activity={activity} />
@@ -179,7 +179,7 @@ function KpiGrid({ data, loading }: { data: OverviewResponse | null; loading: bo
   const count = (v: number) => formatValue(v, "count");
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <MetricCard
         label="Total revenue"
         icon={IndianRupee}

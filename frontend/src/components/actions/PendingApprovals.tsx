@@ -59,7 +59,7 @@ export function PendingApprovals({ state, analystSessionId }: Props) {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-          <ul className="space-y-2 lg:col-span-2" aria-label="Pending changes">
+          <ul className="stagger space-y-2 lg:col-span-2" aria-label="Pending changes">
             {items.map((i) => {
               const r = riskBand(i.assessment.risk_score);
               const active = i.session_id === selectedId;
@@ -69,7 +69,7 @@ export function PendingApprovals({ state, analystSessionId }: Props) {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSelectedId(i.session_id)}
-                    className={`focus-ring w-full rounded-card border bg-surface p-3.5 text-left transition-colors ${
+                    className={`focus-ring lift w-full rounded-card border bg-surface p-3.5 text-left ${
                       active ? "border-primary shadow-raised ring-1 ring-primary" : "border-line shadow-card hover:border-line-strong"
                     }`}
                   >

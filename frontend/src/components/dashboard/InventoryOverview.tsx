@@ -42,10 +42,10 @@ export function InventoryOverview({ inventory }: { inventory: OverviewResponse["
           </div>
 
           {/* Distribution bar */}
-          <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-surface-sunken" role="img"
+          <div className="mt-3 flex h-2.5 origin-left animate-grow-x overflow-hidden rounded-full bg-surface-sunken [animation-delay:200ms]" role="img"
                aria-label={by_status.map((s) => `${humanize(s.status)}: ${s.count}`).join(", ")}>
             {by_status.filter((s) => s.count > 0).map((s) => (
-              <div key={s.status} style={{ width: `${(s.count / total) * 100}%`, background: STATUS_COLOR[s.status] ?? "#64748b" }} />
+              <div key={s.status} className="transition-[width] duration-700 ease-out" style={{ width: `${(s.count / total) * 100}%`, background: STATUS_COLOR[s.status] ?? "#64748b" }} />
             ))}
           </div>
 

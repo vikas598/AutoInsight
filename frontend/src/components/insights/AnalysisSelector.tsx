@@ -44,7 +44,7 @@ export function AnalysisSelector({ state }: { state: InsightsState }) {
 
   return (
     <section aria-label="Choose an analysis" className="space-y-4">
-      <div role="group" aria-label="Analyses" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div role="group" aria-label="Analyses" className="stagger grid grid-cols-1 gap-3 md:grid-cols-3">
         {KINDS.map((k) => {
           const a = ANALYSES[k];
           const last = runs.find((r) => r.kind === k);
@@ -55,14 +55,14 @@ export function AnalysisSelector({ state }: { state: InsightsState }) {
               type="button"
               aria-pressed={active}
               onClick={() => select(k)}
-              className={`focus-ring flex flex-col rounded-card border p-4 text-left transition-colors ${
+              className={`focus-ring lift group flex flex-col rounded-card border p-4 text-left ${
                 active
                   ? "border-primary bg-surface shadow-raised ring-1 ring-primary"
                   : "border-line bg-surface shadow-card hover:border-line-strong"
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <span className={`flex h-8 w-8 items-center justify-center rounded-control ${active ? "bg-primary text-white" : "bg-primary-soft text-primary"}`}>
+                <span className={`flex h-8 w-8 items-center justify-center rounded-control transition-[background-color,color,transform] duration-300 group-hover:scale-110 ${active ? "bg-primary text-white" : "bg-primary-soft text-primary"}`}>
                   <a.icon className="h-4 w-4" aria-hidden />
                 </span>
                 <span className="text-sm font-semibold text-ink">{a.title}</span>

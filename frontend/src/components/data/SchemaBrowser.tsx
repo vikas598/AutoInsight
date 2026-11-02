@@ -75,7 +75,7 @@ export function SchemaBrowser({ schema, state }: Props) {
                   <Table2 className={`mt-0.5 h-4 w-4 shrink-0 ${active ? "text-primary" : "text-ink-muted"}`} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className={`truncate font-mono text-[13px] ${active ? "font-semibold text-primary" : "text-ink"}`}>{t.name}</span>
+                      <span className={`truncate font-mono text-[0.8125rem] ${active ? "font-semibold text-primary" : "text-ink"}`}>{t.name}</span>
                       <span className="shrink-0 text-2xs tabular-nums text-ink-muted">{plural(t.columns.length, "col")}</span>
                     </span>
                     {t.description && <span className="block truncate text-xs text-ink-muted">{t.description}</span>}
@@ -180,7 +180,7 @@ function TableDetails({ table, schema, state, onSelect }: {
                 const fk = fkByColumn.get(c.name);
                 return (
                   <tr key={c.name} className="border-t border-line/70 align-top">
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[13px] text-ink">{c.name}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[0.8125rem] text-ink">{c.name}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-ink-secondary">{c.type}</td>
                     <td className="px-4 py-2.5 text-xs text-ink-secondary">{c.nullable ? "Optional" : "Required"}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-xs">
@@ -202,7 +202,7 @@ function TableDetails({ table, schema, state, onSelect }: {
                       {c.check_values.length ? (
                         <span className="flex flex-wrap gap-1">
                           {c.check_values.map((v) => (
-                            <code key={v} className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">{v}</code>
+                            <code key={v} className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[0.6875rem] text-ink-secondary">{v}</code>
                           ))}
                         </span>
                       ) : <span className="text-ink-muted">—</span>}
@@ -268,7 +268,7 @@ function Relations({ title, icon: Icon, items, empty, onSelect }: {
           {items.map((i) => (
             <li key={i.label}>
               <button type="button" onClick={() => onSelect(i.table)}
-                      className="focus-ring rounded-full border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-secondary hover:border-primary/40 hover:text-ink"
+                      className="focus-ring rounded-full border border-line bg-surface px-2.5 py-1 font-mono text-[0.6875rem] text-ink-secondary hover:border-primary/40 hover:text-ink"
                       title={`Open ${i.table}`}>
                 {i.label}
               </button>

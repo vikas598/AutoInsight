@@ -51,8 +51,8 @@ export function AppShell({ route, onNavigate, onHome, actions, children }: Props
       {/* Mobile drawer */}
       {navOpen && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <div className="absolute inset-0 bg-navy-950/50" onClick={() => setNavOpen(false)} aria-hidden />
-          <div ref={drawerRef} className="relative h-full w-sidebar max-w-[85vw] shadow-overlay">
+          <div className="absolute inset-0 animate-fade-in bg-navy-950/50" onClick={() => setNavOpen(false)} aria-hidden />
+          <div ref={drawerRef} className="relative h-full w-sidebar max-w-[85vw] animate-slide-in-left shadow-overlay">
             <Sidebar
               active={route}
               onNavigate={navigate}
@@ -72,7 +72,10 @@ export function AppShell({ route, onNavigate, onHome, actions, children }: Props
           actions={actions}
           onOpenNav={() => setNavOpen(true)}
         />
-        <main className="min-h-0 flex-1">{children}</main>
+        <main className="min-h-0 flex-1">
+          {/* Keyed by route so each page plays a short entrance on navigation */}
+          <div key={route} className="h-full animate-page-in">{children}</div>
+        </main>
       </div>
     </div>
   );

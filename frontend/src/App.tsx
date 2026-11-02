@@ -22,11 +22,9 @@ export default function App() {
   const [route, navigate] = useHashRoute();
   const analyst = useAnalystSession();
   // Loads on first visit to Overview or Insights (which shows the dataset's
-  // date range), then keeps its data across navigation
-  // The homepage's live preview reads the same aggregates (one request) but
-  // not the audit log, which only the Overview page shows.
+  // date range), then keeps its data across navigation.
   const overview = useOverview(
-    route === "overview" || route === "insights" || route === "data" || route === HOME_ROUTE,
+    route === "overview" || route === "insights" || route === "data",
     route === "overview",
   );
   const insights = useInsights();
@@ -55,7 +53,6 @@ export default function App() {
   if (route === HOME_ROUTE) {
     return (
       <HomePage
-        preview={overview}
         onOpen={navigate}
         onOpenAnalysis={(kind) => { insights.select(kind); navigate("insights"); }}
       />

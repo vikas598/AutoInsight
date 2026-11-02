@@ -64,7 +64,7 @@ function Summary({ state }: { state: ActionCenterState }) {
   if (!tiles.length) return null;
 
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line md:grid-cols-4">
+    <dl className="stagger grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line md:grid-cols-4">
       {tiles.map((t) => (
         <div key={t.label} className="bg-surface px-4 py-3">
           <dt className="text-xs text-ink-muted">{t.label}</dt>
@@ -108,7 +108,7 @@ function FeedbackBanner({ feedback, onDismiss }: { feedback: DecisionFeedback; o
 
   return (
     <div role={feedback.kind === "done" && feedback.response.status !== "error" ? "status" : "alert"}
-         className={`flex items-start gap-3 rounded-card border px-4 py-3 ${tone}`}>
+         className={`flex animate-fade-down items-start gap-3 rounded-card border px-4 py-3 ${tone}`}>
       <Icon className="mt-0.5 h-5 w-5 shrink-0 text-ink-secondary" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-ink">{title}</p>

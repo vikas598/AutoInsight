@@ -84,7 +84,7 @@ export function AnalystPage({ session }: { session: AnalystSession }) {
               ))}
 
               {inFlight?.kind === "chat" && (
-                <li className="flex gap-3 pl-10">
+                <li className="flex animate-fade-in gap-3 pl-10">
                   <AgentActivityIndicator label="Analyzing your request" showElapsed />
                 </li>
               )}

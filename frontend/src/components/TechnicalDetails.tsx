@@ -56,7 +56,7 @@ export function TechnicalDetails({ response, isProposal = false, answersDecision
               <span className="font-semibold text-ink-secondary">{sql.label}</span>
               {sql.note && <span className="text-ink-muted">{sql.note}</span>}
             </div>
-            <pre className="max-h-72 overflow-auto rounded-control bg-navy-950 px-3.5 py-3 font-mono text-[12px] leading-relaxed text-navy-100">
+            <pre className="max-h-72 overflow-auto rounded-control bg-navy-950 px-3.5 py-3 font-mono text-[0.75rem] leading-relaxed text-navy-100">
               <code className="whitespace-pre-wrap break-words">{sql.sql}</code>
             </pre>
           </div>
@@ -64,7 +64,7 @@ export function TechnicalDetails({ response, isProposal = false, answersDecision
         {errorDetail && (
           <div>
             <div className="mb-1 text-xs font-semibold text-ink-secondary">Error detail</div>
-            <pre className="overflow-auto rounded-control border border-line bg-surface-sunken px-3.5 py-3 font-mono text-[12px] text-ink-secondary">
+            <pre className="overflow-auto rounded-control border border-line bg-surface-sunken px-3.5 py-3 font-mono text-[0.75rem] text-ink-secondary">
               <code className="whitespace-pre-wrap break-words">{errorDetail}</code>
             </pre>
           </div>

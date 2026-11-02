@@ -203,14 +203,14 @@ function AuditDetails({ e }: { e: AuditEntry }) {
         </div>
         <div>
           <div className="eyebrow mb-1">Statement</div>
-          <pre className="max-h-40 overflow-auto rounded-control bg-navy-950 px-3 py-2 font-mono text-[12px] text-navy-100">
+          <pre className="max-h-40 overflow-auto rounded-control bg-navy-950 px-3 py-2 font-mono text-[0.75rem] text-navy-100">
             <code className="whitespace-pre-wrap break-words">{e.sql}</code>
           </pre>
         </div>
         {e.error && (
           <div>
             <div className="eyebrow mb-1">Database error</div>
-            <p className="rounded-control border border-danger/25 bg-danger-soft px-3 py-2 font-mono text-[12px] text-danger">{e.error}</p>
+            <p className="rounded-control border border-danger/25 bg-danger-soft px-3 py-2 font-mono text-[0.75rem] text-danger">{e.error}</p>
           </div>
         )}
       </div>

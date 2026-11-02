@@ -43,7 +43,8 @@ export function VehiclePerformance({ models, periodLabel }: Props) {
                     <span className="text-xs text-ink-muted">{m.make}</span>
                   </div>
                   <div className="mt-1.5 h-1.5 rounded-full bg-surface-sunken" aria-hidden>
-                    <div className="h-full rounded-full bg-primary/80" style={{ width: `${(m.units / max) * 100}%` }} />
+                    <div className="h-full origin-left animate-grow-x rounded-full bg-primary/80 transition-[width] duration-700 ease-out"
+                         style={{ width: `${(m.units / max) * 100}%`, animationDelay: `${200 + i * 70}ms` }} />
                   </div>
                 </td>
                 <td className="whitespace-nowrap py-2.5 pl-2 text-right align-top font-semibold tabular-nums text-ink">{formatValue(m.units, "count")}</td>

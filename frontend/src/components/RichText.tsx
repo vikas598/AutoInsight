@@ -4,7 +4,7 @@
 
 import type { ReactNode } from "react";
 
-function inline(text: string): ReactNode[] {
+export function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return <strong key={i} className="font-semibold text-ink">{part.slice(2, -2)}</strong>;
@@ -41,7 +41,7 @@ function toRuns(text: string): Run[] {
 
 export function RichText({ text, className = "" }: { text: string; className?: string }) {
   return (
-    <div className={`space-y-3 text-[15px] leading-relaxed text-ink ${className}`}>
+    <div className={`space-y-3 text-[0.9375rem] leading-relaxed text-ink ${className}`}>
       {toRuns(text).map((run, i) => {
         if (run.kind === "p") {
           return <p key={i}>{run.lines.map((l, j) => <span key={j}>{j > 0 && <br />}{inline(l)}</span>)}</p>;

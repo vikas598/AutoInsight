@@ -39,7 +39,15 @@ from app.state import AutoInsightState
 # ===========================================================================
 # Narration prompts
 # ===========================================================================
-FORECAST_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. A time-series forecast just completed. Write a 2-3 sentence summary in plain English.
+# The Insights page shows these as a "Key findings" list, so every narrative
+# is a few short bullets rather than a paragraph.
+BULLET_FORMAT = """Reply with ONLY {n} bullet points — no heading, no introduction, no closing line.
+- Start every line with "- ".
+- At most 15 words per bullet, in plain words a dealership manager uses; no statistics jargon.
+- Put the one key number in each bullet in **bold**."""
+
+
+FORECAST_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. A time-series forecast just completed. Summarise it for a manager.
 
 User asked: {user_query}
 
@@ -53,10 +61,12 @@ Last 6 months of actual sales:
 Forecast for the next {horizon} months:
 {forecast}
 
-Call out: (1) the overall trend direction, (2) any obvious seasonal spike in the forecast window, (3) the predicted range for the first month ahead. Format numbers in Indian conventions where sensible. Do NOT describe the model."""
+One bullet each for: (1) the overall trend direction, (2) the biggest seasonal spike in the forecast window, (3) the predicted value for the first month ahead. Format numbers in Indian conventions where sensible. Do NOT describe the model.
+
+""" + BULLET_FORMAT.format(n="3")
 
 
-CLUSTER_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. A customer segmentation clustering just completed. Write a 2-3 sentence summary.
+CLUSTER_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. A customer segmentation clustering just completed. Summarise it for a manager.
 
 User asked: {user_query}
 
@@ -69,10 +79,12 @@ Cluster sizes:
 Cluster centroids (average feature values per cluster):
 {centroids}
 
-Describe each cluster in business terms — e.g. 'budget first-time buyers', 'premium repeat customers'. Reference the actual centroid numbers. Format money as Indian Rupees using lakh/crore for large sums (₹1.5 lakh, ₹2.3 crore)."""
+Describe the most important clusters in business terms — e.g. 'budget first-time buyers', 'premium repeat customers' — starting with the largest and the highest-spending; group similar clusters together rather than listing every one. Reference the actual centroid numbers. Format money as Indian Rupees using lakh/crore for large sums (₹1.5 lakh, ₹2.3 crore).
+
+""" + BULLET_FORMAT.format(n="3 or 4")
 
 
-ANOMALY_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. An Isolation Forest anomaly detection just ran on sales transactions. Write a 2-3 sentence summary.
+ANOMALY_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. An Isolation Forest anomaly detection just ran on sales transactions. Summarise it for a manager.
 
 User asked: {user_query}
 
@@ -81,7 +93,9 @@ Flagged {anomaly_count} of {total_records} records as anomalous (contamination p
 Most anomalous transactions (first 5, lowest score = most unusual):
 {top_anomalies}
 
-State the count, then call out what makes the top offenders unusual (unusually low sale_price for the listed_price, extreme discount_pct, etc.). Format money as Indian Rupees. Suggest these be reviewed by the finance team."""
+First bullet: how many sales were flagged. Next: what makes the top offenders unusual (unusually low sale_price for the listed_price, extreme discount_pct, etc.). Last: that the finance team should review them. Format money as Indian Rupees.
+
+""" + BULLET_FORMAT.format(n="3")
 
 
 # ===========================================================================
@@ -366,21 +380,21 @@ def _narrate_anomaly(user_query: str, result: dict) -> str:
 
 # ---- Fallback narratives when LLM unavailable ----
 def _simple_forecast(r: dict) -> str:
+    lines = [f"- Forecast covers the next **{r['horizon']} months**."]
     f0 = r["forecast"][0] if r["forecast"] else None
     if f0:
-        return (f"Forecasted {r['horizon']} months via {r['model']}. "
-                f"Next month: {f0['forecast']:.1f} (range {f0['lower']:.1f}–{f0['upper']:.1f}).")
-    return f"Forecasted {r['horizon']} months via {r['model']}."
+        lines.append(f"- Next month: **{f0['forecast']:,.0f}** (likely {f0['lower']:,.0f}–{f0['upper']:,.0f}).")
+    return "\n".join(lines)
 
 
 def _simple_cluster(r: dict) -> str:
-    return (f"Clustered {r['n_records']} customers into {r['optimal_k']} groups "
-            f"(silhouette={r['silhouette_score']:.2f}).")
+    return (f"- **{r['n_records']}** customers grouped into **{r['optimal_k']}** segments.\n"
+            f"- Groups are based on how often customers buy and how much they spend.")
 
 
 def _simple_anomaly(r: dict) -> str:
-    return (f"Flagged {r['anomaly_count']} anomalies out of {r['total_records']} records "
-            f"({r['anomaly_rate']:.1%}).")
+    return (f"- **{r['anomaly_count']}** of {r['total_records']} sales look unusual ({r['anomaly_rate']:.1%}).\n"
+            f"- The finance team should review them.")
 
 
 # ===========================================================================

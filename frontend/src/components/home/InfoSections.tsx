@@ -7,6 +7,7 @@ import {
   ScanSearch, ShieldCheck, TrendingDown, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 import type { AnalysisKind } from "../../hooks/useInsights";
+import { Reveal } from "../ui/Reveal";
 import type { RouteId } from "../../navigation";
 
 function SectionHeading({ eyebrow, title, id, center = false }: { eyebrow: string; title: string; id: string; center?: boolean }) {
@@ -31,23 +32,23 @@ export function ChallengeSection() {
   return (
     <section aria-labelledby="challenge-heading" className="bg-surface">
       <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2">
-        <div>
+        <Reveal className="reveal">
           <SectionHeading eyebrow="The challenge" id="challenge-heading" title="Plenty of dealership data, not enough answers" />
           <p className="mt-4 max-w-lg text-base leading-relaxed text-ink-secondary">
             Every sale, lead and service visit is recorded — but turning those records into clear answers usually
             means spreadsheets, manual queries and waiting on someone technical.
           </p>
-        </div>
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        </Reveal>
+        <Reveal as="ul" className="stagger grid grid-cols-1 gap-3 sm:grid-cols-2">
           {CHALLENGES.map(({ icon: Icon, label }) => (
-            <li key={label} className="card flex items-center gap-3 p-4">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-primary-soft">
+            <li key={label} className="card lift group flex items-center gap-3 p-4">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-primary-soft transition-transform duration-300 group-hover:rotate-[-6deg] group-hover:scale-110">
                 <Icon className="h-5 w-5 text-primary" aria-hidden />
               </span>
               <span className="text-sm font-medium text-ink">{label}</span>
             </li>
           ))}
-        </ul>
+        </Reveal>
       </div>
     </section>
   );
@@ -77,11 +78,14 @@ export function HowItWorks() {
   return (
     <section id="how-it-works" aria-labelledby="how-heading" className="scroll-mt-16 border-y border-line bg-canvas">
       <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <SectionHeading center eyebrow="How AutoInsight works" id="how-heading" title="From your data to clear answers" />
-        <ol className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+        <Reveal className="reveal">
+          <SectionHeading center eyebrow="How AutoInsight works" id="how-heading" title="From your data to clear answers" />
+        </Reveal>
+        <Reveal as="ol" className="stagger mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
           {STEPS.map(({ icon: Icon, title, body }, i) => (
-            <li key={title} className="relative flex gap-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-surface shadow-card ring-1 ring-line">
+            <li key={title} className="group relative flex gap-4">
+              <span className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-surface shadow-card ring-1 ring-line transition-[box-shadow,transform] duration-300 group-hover:scale-105 group-hover:ring-primary/40">
+                <span aria-hidden className="absolute inset-0 animate-ping-soft rounded-full ring-2 ring-primary/30" style={{ animationDelay: `${i * 0.8}s` }} />
                 <Icon className="h-5 w-5 text-primary" aria-hidden />
               </span>
               <div>
@@ -91,7 +95,7 @@ export function HowItWorks() {
               </div>
             </li>
           ))}
-        </ol>
+        </Reveal>
       </div>
     </section>
   );
@@ -118,28 +122,30 @@ export function FeatureGrid({ onOpen, onOpenAnalysis }: FeatureProps) {
   return (
     <section id="features" aria-labelledby="features-heading" className="scroll-mt-16 bg-surface">
       <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <SectionHeading center eyebrow="Key features" id="features-heading" title="Everything you need to make smarter decisions" />
-        <ul className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <Reveal className="reveal">
+          <SectionHeading center eyebrow="Key features" id="features-heading" title="Everything you need to make smarter decisions" />
+        </Reveal>
+        <Reveal as="ul" className="stagger mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {FEATURES.map(({ icon: Icon, title, body, to, action }) => (
             <li key={title}>
               <button
                 type="button"
                 onClick={() => ("route" in to ? onOpen(to.route) : onOpenAnalysis(to.analysis))}
-                className="focus-ring group flex h-full w-full flex-col rounded-card border border-line bg-surface p-5 text-left shadow-card transition-colors hover:border-primary/40 hover:bg-primary-soft/40"
+                className="focus-ring lift group flex h-full w-full flex-col rounded-card border border-line bg-surface p-5 text-left shadow-card hover:border-primary/40 hover:bg-primary-soft/40"
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-card bg-primary-soft">
+                <span className="flex h-10 w-10 items-center justify-center rounded-card bg-primary-soft transition-[transform,background-color] duration-300 group-hover:scale-110 group-hover:bg-primary/15">
                   <Icon className="h-5 w-5 text-primary" aria-hidden />
                 </span>
                 <span className="mt-4 text-base font-semibold text-ink">{title}</span>
                 <span className="mt-1 text-sm leading-relaxed text-ink-secondary">{body}</span>
                 <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-medium text-primary">
                   {action}
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1" aria-hidden />
                 </span>
               </button>
             </li>
           ))}
-        </ul>
+        </Reveal>
       </div>
     </section>
   );

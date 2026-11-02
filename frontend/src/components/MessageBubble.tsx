@@ -31,8 +31,8 @@ interface Props {
 export function MessageBubble({ message, approval }: Props) {
   if (message.role === "user") {
     return (
-      <div className="flex flex-col items-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-navy-800 px-4 py-2.5 text-[15px] leading-relaxed text-white sm:max-w-[75%]">
+      <div className="flex animate-slide-in-right flex-col items-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-navy-800 px-4 py-2.5 text-[0.9375rem] leading-relaxed text-white sm:max-w-[75%]">
           <p className="whitespace-pre-wrap break-words">{message.text}</p>
         </div>
         {message.deliveryError && (
@@ -55,7 +55,7 @@ function AssistantTurn({ message, approval }: { message: AssistantMessage; appro
   const text = res.response?.trim();
 
   return (
-    <article className="flex gap-3">
+    <article className="flex animate-fade-up gap-3">
       <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-navy-950" aria-hidden>
         <Gauge className="h-4 w-4 text-white" />
       </div>

@@ -15,7 +15,7 @@ interface Props {
   /** Accessible and visible description of what is happening. */
   label: string;
   state?: OrbState;
-  /** inline: 20px orb beside text. panel: 32px orb with a secondary line. */
+  /** inline: 64px orb beside text. panel: 64px orb with a secondary line. */
   variant?: "inline" | "panel";
   /** Background the orb sits on. The app has no dark content theme, so the
    *  orb is pinned rather than following the OS colour scheme. */
@@ -49,8 +49,8 @@ export function AgentActivityIndicator({
 
   if (variant === "panel") {
     return (
-      <div role="status" className="flex items-center gap-3">
-        <ThinkingOrb state={state} size={32} theme={orbTheme} aria-label={label} className="shrink-0" />
+      <div role="status" className="flex items-center gap-4">
+        <ThinkingOrb state={state} size={64} theme={orbTheme} aria-label={label} className="shrink-0" />
         <div className="min-w-0" aria-hidden>
           <div className="text-sm font-medium text-ink">{label}</div>
           {(detail || showElapsed) && (
@@ -66,9 +66,9 @@ export function AgentActivityIndicator({
   }
 
   return (
-    <span role="status" className="inline-flex items-center gap-2">
-      <ThinkingOrb state={state} size={20} theme={orbTheme} aria-label={label} className="shrink-0" />
-      <span className="text-xs text-ink-muted tabular-nums" aria-hidden>
+    <span role="status" className="inline-flex items-center gap-3">
+      <ThinkingOrb state={state} size={64} theme={orbTheme} aria-label={label} className="shrink-0" />
+      <span className="text-sm text-ink-muted tabular-nums" aria-hidden>
         {label}
         {showElapsed && ` · ${seconds}s`}
       </span>

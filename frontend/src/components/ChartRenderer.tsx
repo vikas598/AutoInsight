@@ -36,7 +36,7 @@ const C = {
   series: ["#2563eb", "#0f766e", "#d97706", "#7c3aed", "#db2777", "#475569", "#0891b2", "#65a30d"],
 };
 
-const AXIS = { fontSize: 11, fill: C.axis };
+const AXIS = { fontSize: 13, fill: C.axis };
 const MARGIN = { top: 8, right: 16, left: 4, bottom: 4 };
 
 type Row = Record<string, any>;
@@ -205,7 +205,7 @@ function LineView({ config }: { config: ChartConfig }) {
                  tickFormatter={(v) => formatCompact(v, rightKind)} />
         )}
         <Tooltip content={<SeriesTooltip kinds={kinds} xKind={xKind} />} />
-        {config.y_keys.length > 1 && <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} formatter={(v) => humanize(String(v))} />}
+        {config.y_keys.length > 1 && <Legend iconType="plainline" wrapperStyle={{ fontSize: 14 }} formatter={(v) => humanize(String(v))} />}
         {config.y_keys.map((k, i) => (
           <Line key={k} yAxisId={axisOf(k)} type="monotone" dataKey={k} stroke={C.series[i % C.series.length]}
                 strokeWidth={2} dot={config.data.length <= 24 ? { r: 2.5 } : false} activeDot={{ r: 4 }} />
@@ -246,7 +246,7 @@ function BarView({ config }: { config: ChartConfig }) {
   const xKind = labelKey === "__label" ? "text" : kindOf(config.x_key, sampleOf(data, config.x_key));
 
   const tooltip = <Tooltip cursor={{ fill: "rgba(37, 99, 235, 0.06)" }} content={<SeriesTooltip kinds={kinds} xKind={xKind} />} />;
-  const legend = config.y_keys.length > 1 && <Legend iconType="square" wrapperStyle={{ fontSize: 12 }} formatter={(v) => humanize(String(v))} />;
+  const legend = config.y_keys.length > 1 && <Legend iconType="square" wrapperStyle={{ fontSize: 14 }} formatter={(v) => humanize(String(v))} />;
   const capped = total > data.length && (
     <p className="px-2 pt-2 text-xs text-ink-muted">
       Chart shows the first {data.length} of {total.toLocaleString("en-IN")} rows in result order. Switch to Data for all rows.
@@ -337,14 +337,14 @@ function ForecastView({ config, kind }: { config: ChartConfig; kind: ValueKind }
         <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64}
                tickFormatter={(v) => formatCompact(v, kind)} />
         <Tooltip content={tip} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Legend wrapperStyle={{ fontSize: 14 }} />
         {hasBand && (
           <Area type="monotone" dataKey="__band" name="Forecast range (80%)" stroke="none"
                 fill={C.primary} fillOpacity={0.12} activeDot={false} isAnimationActive={false} />
         )}
         {firstForecast !== undefined && (
           <ReferenceLine x={firstForecast} stroke={C.axis} strokeDasharray="2 4"
-                         label={{ value: "Forecast →", position: "top", fontSize: 11, fill: C.axis }} />
+                         label={{ value: "Forecast →", position: "top", fontSize: 13, fill: C.axis }} />
         )}
         <Line type="monotone" dataKey="actual" name="Recorded" stroke={C.navy} strokeWidth={2}
               dot={false} activeDot={{ r: 4 }} connectNulls={false} />
@@ -387,17 +387,17 @@ function SegmentsView({ config }: { config: ChartConfig }) {
         <CartesianGrid stroke={C.grid} />
         <XAxis type="number" dataKey={x} name={humanize(x)} tick={AXIS} tickLine={false} axisLine={{ stroke: C.grid }}
                tickFormatter={(v) => formatCompact(v, xKind)}
-               label={{ value: humanize(x), position: "insideBottom", offset: 0, fontSize: 11, fill: C.axis }} height={44} />
+               label={{ value: humanize(x), position: "insideBottom", offset: 0, fontSize: 13, fill: C.axis }} height={44} />
         <YAxis type="number" dataKey={y} name={humanize(y)} tick={AXIS} tickLine={false} axisLine={false} width={64}
                tickFormatter={(v) => formatCompact(v, yKind)}
-               label={{ value: humanize(y), angle: -90, position: "insideLeft", fontSize: 11, fill: C.axis }} />
+               label={{ value: humanize(y), angle: -90, position: "insideLeft", fontSize: 13, fill: C.axis }} />
         <ZAxis type="number" dataKey="size" range={[80, 900]} name="Customers" />
         <Tooltip content={tip} cursor={{ strokeDasharray: "3 3" }} />
         {config.data.map((r, i) => (
           <Scatter key={String(r.cluster)} name={`Cluster ${r.cluster}`} data={[r]}
                    fill={C.series[i % C.series.length]} fillOpacity={0.75} />
         ))}
-        <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+        <Legend wrapperStyle={{ fontSize: 14, paddingTop: 8 }} />
       </ScatterChart>
     </ChartFrame>
   );
@@ -435,10 +435,10 @@ function PointsView({ config, anomalies }: { config: ChartConfig; anomalies: boo
         <CartesianGrid stroke={C.grid} />
         <XAxis type="number" dataKey={x} name={humanize(x)} tick={AXIS} tickLine={false} axisLine={{ stroke: C.grid }}
                tickFormatter={(v) => formatCompact(v, xKind)}
-               label={{ value: humanize(x), position: "insideBottom", offset: 0, fontSize: 11, fill: C.axis }} height={44} />
+               label={{ value: humanize(x), position: "insideBottom", offset: 0, fontSize: 13, fill: C.axis }} height={44} />
         <YAxis type="number" dataKey={y} name={humanize(y)} tick={AXIS} tickLine={false} axisLine={false} width={64}
                tickFormatter={(v) => formatCompact(v, yKind)}
-               label={{ value: humanize(y), angle: -90, position: "insideLeft", fontSize: 11, fill: C.axis }} />
+               label={{ value: humanize(y), angle: -90, position: "insideLeft", fontSize: 13, fill: C.axis }} />
         <ZAxis range={[56, 56]} />
         <Tooltip content={tip} cursor={{ strokeDasharray: "3 3" }} />
         <Scatter name={anomalies ? "Flagged sale" : config.title} data={config.data}

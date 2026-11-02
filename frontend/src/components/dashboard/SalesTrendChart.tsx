@@ -23,7 +23,7 @@ type Month = OverviewResponse["monthly"][number];
 
 const PRIMARY = "#2563eb";
 const GRID = "#e9eef5";
-const AXIS = { fontSize: 11, fill: "#64748b" };
+const AXIS = { fontSize: 13, fill: "#64748b" };
 
 const fmt = (m: Metric, v: number) => (m === "revenue" ? formatINRShort(v) : formatValue(v, "count"));
 
@@ -112,7 +112,7 @@ export function SalesTrendChart({ monthly, periodLabel }: Props) {
                   <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} tickFormatter={xTick} minTickGap={16} />
                   <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64}
                          tickFormatter={(v) => formatCompact(v, "currency")}
-                         label={{ value: "Revenue (₹)", angle: -90, position: "insideLeft", fontSize: 11, fill: "#64748b", dy: 40 }} />
+                         label={{ value: "Revenue (₹)", angle: -90, position: "insideLeft", fontSize: 13, fill: "#64748b", dy: 40 }} />
                   <Tooltip content={tooltip} />
                   <Area type="monotone" dataKey="revenue" stroke={PRIMARY} strokeWidth={2} fill={PRIMARY} fillOpacity={0.08}
                         dot={monthly.length <= 12 ? { r: 2.5, fill: PRIMARY } : false} activeDot={{ r: 4 }} />
@@ -122,7 +122,7 @@ export function SalesTrendChart({ monthly, periodLabel }: Props) {
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} tickFormatter={xTick} minTickGap={16} />
                   <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64} allowDecimals={false}
-                         label={{ value: "Units sold", angle: -90, position: "insideLeft", fontSize: 11, fill: "#64748b", dy: 30 }} />
+                         label={{ value: "Units sold", angle: -90, position: "insideLeft", fontSize: 13, fill: "#64748b", dy: 30 }} />
                   <Tooltip content={tooltip} cursor={{ fill: "rgba(37, 99, 235, 0.06)" }} />
                   <Bar dataKey="units" fill={PRIMARY} radius={[3, 3, 0, 0]} maxBarSize={28} />
                 </BarChart>

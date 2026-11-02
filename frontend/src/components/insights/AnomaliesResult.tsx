@@ -4,10 +4,9 @@
 // Flagged records are statistical outliers for review — not errors or fraud.
 
 import { ChartRenderer } from "../ChartRenderer";
-import { RichText } from "../RichText";
 import { formatValue, isNumeric } from "../../lib/format";
 import type { AnomalySummary, ChatResponse } from "../../types";
-import { FollowUps, Interpretation, SectionTitle, StatStrip } from "./ResultParts";
+import { FollowUps, Interpretation, KeyFindings, SectionTitle, StatStrip } from "./ResultParts";
 
 interface Row {
   sale_id: number | string;
@@ -37,24 +36,24 @@ export function AnomaliesResult({ response, summary, onAsk }: Props) {
 
   return (
     <div className="space-y-6">
-      {response.response && <RichText text={response.response} />}
+      {response.response && <KeyFindings text={response.response} />}
 
       <StatStrip stats={[
         { label: "Sales flagged for review", value: formatValue(summary.anomalies_found, "count"), hint: `of ${formatValue(summary.total_records, "count")} sales analysed` },
-        { label: "Share flagged", value: pct(rate), hint: `Model set to flag about ${pct(summary.contamination)}` },
-        { label: "Flagged below cost", value: belowCost === null ? "—" : formatValue(belowCost, "count"), hint: "Sale price lower than the vehicle’s cost price" },
-        { label: "Measures compared", value: "5", hint: "Sale, listed & cost price; discount (₹ and %)" },
+        { label: "Share flagged", value: pct(rate), hint: `Target: about ${pct(summary.contamination)}` },
+        { label: "Sold below cost", value: belowCost === null ? "—" : formatValue(belowCost, "count"), hint: "Among flagged sales" },
+        { label: "Measures compared", value: "5", hint: "Prices and discounts" },
       ]} />
 
       <section className="card px-2 pb-3 pt-4 sm:px-3" aria-label="Anomaly chart">
         <div className="px-3 pb-2">
-          <SectionTitle sub="Flagged sales only — sale price against discount as a share of the listed price">Flagged sales</SectionTitle>
+          <SectionTitle sub="Sale price vs. discount %">Flagged sales</SectionTitle>
         </div>
         <ChartRenderer config={response.chart_config} />
       </section>
 
       <section aria-label="Flagged sales table">
-        <SectionTitle sub="Most unusual first. Lower scores are more unusual.">Sales to review</SectionTitle>
+        <SectionTitle sub="Most unusual first">Sales to review</SectionTitle>
         <div className="card max-h-[480px] overflow-auto">
           <table className="min-w-full border-separate border-spacing-0 text-sm">
             <thead className="text-xs text-ink-secondary">
@@ -88,14 +87,13 @@ export function AnomaliesResult({ response, summary, onAsk }: Props) {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-2xs text-ink-muted">“Price vs cost” is calculated here from the sale price and cost price above.</p>
       </section>
 
       <Interpretation points={[
-        <>Isolation Forest compares every sale on five measures and flags the ones that are easiest to separate from the rest. A flagged sale is statistically unusual — it is <strong className="font-semibold text-ink">not</strong> evidence of an error or wrongdoing.</>,
-        <>The model is set to flag about {pct(summary.contamination)} of sales, so roughly this many will always be flagged, even in clean data.</>,
-        <>Sales can be unusual for legitimate reasons — a premium vehicle, an approved promotion, a fleet deal. Each one needs checking against the original paperwork.</>,
-        <>Scores only rank sales against each other within this dataset; they are not probabilities.</>,
+        <>Flagged means unusual — <strong className="font-semibold text-ink">not</strong> proof of an error or fraud.</>,
+        <>About {pct(summary.contamination)} of sales are always flagged, even in clean data.</>,
+        <>Check each one against the paperwork; promotions or fleet deals can explain it.</>,
+        <>Lower anomaly score = more unusual. Scores aren’t probabilities.</>,
       ]} />
 
       <FollowUps onAsk={onAsk} questions={[
