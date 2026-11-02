@@ -1,6 +1,300 @@
 # AutoInsight
 
-AutoInsight is a multi-agent conversational AI data analyst designed for the automobile industry. It enables non-technical 
-users to interact with business databases using natural language. The system combines a Supervisor/Router agent with 
-specialist agents for SQL generation and ML analytics, supported by deterministic tools for schema introspection, safety 
-validation, and visualization — all coordinated through LangGraph. 
+AutoInsight is a multi-agent conversational AI data analyst designed for the automobile industry. It enables non-technical
+users to interact with business databases using natural language. The system combines a Supervisor/Router agent with
+specialist agents for SQL generation and ML analytics, supported by deterministic tools for schema introspection, safety
+validation, and visualization — all coordinated through LangGraph.
+
+| Layer | Stack |
+|---|---|
+| Backend | Python 3.12, FastAPI, LangGraph, SQLAlchemy, sqlglot, scikit-learn, statsmodels, reportlab |
+| Database | PostgreSQL 15+ (8-table Indian car-dealership schema, synthetic seed data) |
+| LLM | Any OpenAI-compatible provider — Groq (default, free tier), OpenAI, Together, or a custom endpoint |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, Recharts |
+
+---
+
+## Project layout
+
+```
+AutoInsight/
+├── backend/
+│   ├── app/
+│   │   ├── agents/          # supervisor, sql_agent, ml_agent
+│   │   ├── services/        # schema, safety pipeline, SQL executor, ML, visualization, audit log, ...
+│   │   ├── api/main.py      # FastAPI routes
+│   │   ├── graph.py         # LangGraph wiring
+│   │   ├── db.py            # read / write engines
+│   │   ├── llm.py           # provider-agnostic LLM client
+│   │   └── .env.example     # template for your .env
+│   ├── test/                # smoke-test scripts
+│   ├── logs/                # audit.jsonl (append-only audit trail)
+│   ├── reports/             # generated PDF reports
+│   ├── requirements.txt
+│   └── run_api.py           # starts the API on :8000
+├── database/
+│   ├── schema.sql           # tables, CHECK constraints, updated_at triggers
+│   ├── db_users.sql         # restricted reader / writer roles
+│   ├── generate_seed_data.py# deterministic seed generator (stdlib only)
+│   ├── seed.sql             # generated seed data
+│   └── test_db.py           # connection check
+├── frontend/                # React + Vite app (dev server on :5173)
+├── pyproject.toml / uv.lock # Python dependencies (uv)
+└── README.md
+```
+
+> **Note:** `database/` is listed in `.gitignore`. If you cloned the repo and the folder is missing, get the
+> `database/` files from the project owner. Without them you cannot create the schema or the seed data.
+
+---
+
+## Prerequisites
+
+- **Python 3.12**. [uv](https://docs.astral.sh/uv/) is recommended, but plain `pip` + `venv` also works.
+- **PostgreSQL 15 or newer**, with `psql` on your `PATH`, and the password for the `postgres` superuser.
+- **Node.js 18+** and npm.
+- **An LLM API key.** A free Groq key from <https://console.groq.com/keys> is enough for development.
+
+---
+
+## 1. Create and seed the database
+
+All commands below run from the project root. On Windows, use the same commands in PowerShell; `psql` will ask for
+the `postgres` password.
+
+### 1.1 Create the database
+
+```bash
+psql -U postgres -c "CREATE DATABASE autoinsight;"
+```
+
+The database **must** be called `autoinsight`, because `db_users.sql` grants privileges on that name.
+
+### 1.2 Create the tables
+
+```bash
+psql -U postgres -d autoinsight -f database/schema.sql
+```
+
+This creates eight tables: `salespersons`, `customers`, `vehicles`, `sales`, `services`, `inventory_log`, `leads`
+and `expenses`. It also adds `updated_at` triggers to them. You can check the result with
+`psql -U postgres -d autoinsight -c "\dt"`.
+
+### 1.3 Create the restricted roles
+
+The app never connects as a superuser. It uses two roles:
+
+| Role | Privileges | Used for |
+|---|---|---|
+| `autoinsight_reader` | `SELECT` only | every read query, schema introspection, ML data fetches |
+| `autoinsight_writer` | `SELECT, INSERT, UPDATE, DELETE` (no DDL, no `TRUNCATE`) | approved writes from the Safety Pipeline |
+
+The script sets the default passwords to `autoreader` and `autowriter`. Change them in `database/db_users.sql`
+before you run it if you want different ones. Then run:
+
+```bash
+psql -U postgres -d autoinsight -f database/db_users.sql
+```
+
+Run this **after** `schema.sql`, because the grants only cover tables that already exist.
+
+### 1.4 Load the seed data
+
+```bash
+psql -U postgres -d autoinsight -f database/seed.sql
+```
+
+This loads three years (Jan 2022 – Dec 2024) of synthetic Indian dealership data:
+
+| Table | Rows |
+|---|---|
+| salespersons | 15 |
+| customers | 500 |
+| vehicles | 200 |
+| sales | 800 |
+| services | 600 |
+| inventory_log | 400 |
+| leads | 1200 |
+| expenses | 300 |
+
+The data has patterns planted on purpose so the ML features have something to find:
+- Seasonal sales peaks in March and October, for forecasting.
+- Budget, mid-range and premium customer tiers, for clustering.
+- 5 anomalous sales and 2 anomalous service bills, for anomaly detection.
+- Lead conversion rates that differ by lead source.
+
+> Because the seed data ends in December 2024, ask questions with explicit years ("revenue by month in 2024").
+> A relative range like "last 2 years" will find no rows.
+
+### 1.5 (Optional) Regenerate `seed.sql`
+
+The generator uses only the Python standard library. It is deterministic (`SEED = 42`), so every run produces the
+same file. Regenerate only if you have changed the row counts, date range or planted patterns at the top of
+`generate_seed_data.py`:
+
+```bash
+python database/generate_seed_data.py -o database    # writes database/seed.sql
+```
+
+### 1.6 Resetting / re-seeding
+
+`seed.sql` inserts fixed IDs, and `schema.sql` creates triggers. That means neither script can run a second time
+against a database that already has data. To get back to a clean seed (for example, after test runs have added
+rows), drop the database and repeat steps 1.1 to 1.4:
+
+```bash
+psql -U postgres -c "DROP DATABASE autoinsight;"
+psql -U postgres -c "CREATE DATABASE autoinsight;"
+psql -U postgres -d autoinsight -f database/schema.sql
+psql -U postgres -d autoinsight -f database/db_users.sql
+psql -U postgres -d autoinsight -f database/seed.sql
+```
+
+The roles are created only if they don't already exist, so `db_users.sql` is safe to run again.
+
+---
+
+## 2. Configure the backend
+
+Copy the template and fill it in:
+
+```bash
+cp backend/app/.env.example backend/.env
+```
+
+`load_dotenv()` searches upward from `backend/app/`, so it will find `.env` in either `backend/` or the project
+root. Keep only one, so the two can't disagree.
+
+```ini
+# Must match the passwords in database/db_users.sql
+DATABASE_URL_READ=postgresql://autoinsight_reader:autoreader@localhost:5432/autoinsight
+DATABASE_URL_WRITE=postgresql://autoinsight_writer:autowriter@localhost:5432/autoinsight
+DATABASE_URL=postgresql://autoinsight_reader:autoreader@localhost:5432/autoinsight
+
+# python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+FERNET_KEY=<generated key>
+
+LLM_PROVIDER=groq                       # groq | openai | together
+LLM_API_KEY=gsk_...
+LLM_MODEL=llama-3.3-70b-versatile       # SQL generation, narration
+LLM_FAST_MODEL=llama-3.1-8b-instant     # intent classification
+# LLM_BASE_URL=http://localhost:11434/v1   # only for custom endpoints (Ollama, vLLM, ...)
+
+# Optional
+# SAFETY_RISK_THRESHOLD=30
+# AUDIT_LOG_PATH=logs/audit.jsonl
+LOG_LEVEL=INFO
+```
+
+Never commit `.env`. It is already git-ignored.
+
+---
+
+## 3. Install Python dependencies
+
+**With uv (recommended).** From the project root:
+
+```bash
+uv sync
+```
+
+This creates `.venv/` from `uv.lock`, using Python 3.12.
+
+**With pip.** From the project root:
+
+```bash
+python -m venv .venv
+# Windows:      .venv\Scripts\activate
+# macOS/Linux:  source .venv/bin/activate
+pip install -r backend/requirements.txt statsmodels matplotlib
+```
+
+`prophet` and `pmdarima` appear in the requirements, but the app doesn't use them. Forecasting runs on
+statsmodels SARIMA/ARIMA. These two packages often fail to build on Windows. If that happens, delete their lines
+from `requirements.txt` and install again.
+
+Check that the database connection works. This script looks for `.env` in `database/` and the project root, but not
+in `backend/`, so if your `.env` is in `backend/`, copy it to one of those places first:
+
+```bash
+python database/test_db.py
+```
+
+---
+
+## 4. Run the app
+
+You need two terminals. Activate the virtual environment in the backend terminal first. With uv, you can instead
+start each Python command with `uv run`.
+
+**Backend** (port 8000). Run it from `backend/`, because the audit log and reports use paths relative to that folder:
+
+```bash
+cd backend
+python run_api.py
+```
+
+- Health check: <http://localhost:8000/api/health>
+- Swagger UI: <http://localhost:8000/docs>
+
+**Frontend** (port 5173):
+
+```bash
+cd frontend
+npm install      # first time only
+npm run dev
+```
+
+Open <http://localhost:5173>. The Vite dev server forwards `/api/*` to `localhost:8000`, so the backend must be
+running. The app has these pages: Overview, AI Analyst (chat), Insights & Forecasts, Action Center (write
+approvals and audit trail) and Data & Settings.
+
+For a production build of the frontend, run `npm run build`. The output goes to `frontend/dist/`.
+
+---
+
+## 5. Smoke tests
+
+The scripts in `backend/test/` are standalone smoke tests that print a report. Run them from `backend/` with
+`PYTHONPATH` set so they can import `app`:
+
+```bash
+cd backend
+# macOS/Linux / Git Bash
+PYTHONPATH=. python test/test_llm.py
+# PowerShell
+$env:PYTHONPATH="."; python test/test_llm.py
+```
+
+Run them in this order, from the lowest layer to the highest:
+
+1. `test_llm.py` — the LLM provider is reachable and JSON mode works
+2. `test_schema.py` — schema introspection and enrichment
+3. `test_sql_agent.py` — natural-language read queries become SQL that runs
+4. `test_safety_pipeline.py` — dangerous writes are blocked at the right stage
+5. `test_write_flow.py` — full approve/reject interrupt cycle against the real DB
+6. `test_ml_agent.py` — forecasting, clustering and anomaly detection
+7. `test_visualization.py` — chart-type selection and PDF export
+8. `test_dashboard.py`, `test_insights.py`, `test_action_center.py`, `test_data_settings.py` — API endpoints for each page
+
+`test_write_flow.py` writes to the database. Each run adds one test lead. To remove them:
+
+```sql
+DELETE FROM leads WHERE notes LIKE 'test-%';
+```
+
+You can also reseed from scratch (see [1.6](#16-resetting--re-seeding)).
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `password authentication failed for user "autoinsight_reader"` | The passwords in `.env` don't match the ones in `db_users.sql`. |
+| `permission denied for table ...` | `db_users.sql` was run before `schema.sql`. Run `db_users.sql` again. |
+| `duplicate key value` or `trigger ... already exists` when seeding | The database already has data. Follow [1.6](#16-resetting--re-seeding). |
+| `ModuleNotFoundError: No module named 'app'` | Run from `backend/`, with `PYTHONPATH=.` for the test scripts. |
+| Frontend shows network errors | The backend isn't running on port 8000. |
+| LLM returns empty / `json_validate_failed` | You're using a reasoning model. Switch to `llama-3.3-70b-versatile`. |
+| Code changes don't seem to apply (Windows) | Delete the `__pycache__` folders under `backend/app` and restart the API. |

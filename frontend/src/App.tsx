@@ -4,29 +4,31 @@ import { useCallback } from "react";
 import { AppShell } from "./components/layout/AppShell";
 import { useActionCenter } from "./hooks/useActionCenter";
 import { useAnalystSession } from "./hooks/useAnalystSession";
+import { useDataSettings } from "./hooks/useDataSettings";
 import { useHashRoute } from "./hooks/useHashRoute";
 import { useInsights } from "./hooks/useInsights";
 import { useOverview } from "./hooks/useOverview";
-import { getNavItem, type RouteId } from "./navigation";
+import { HOME_ROUTE } from "./navigation";
 import type { Decision } from "./types";
 import { ActionCenterPage } from "./pages/ActionCenterPage";
 import { AnalystActions, AnalystPage } from "./pages/AnalystPage";
+import { DataSettingsPage } from "./pages/DataSettingsPage";
+import { HomePage } from "./pages/HomePage";
 import { InsightsPage } from "./pages/InsightsPage";
 import { OverviewPage } from "./pages/OverviewPage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
 
-// What each unbuilt destination will provide. Shown on its placeholder page.
-const PLACEHOLDER_SUMMARIES: Record<Exclude<RouteId, "analyst" | "overview" | "insights" | "actions">, string> = {
-  data:
-    "Browse the connected database's tables, columns and relationships, and view system configuration.",
-};
 
 export default function App() {
   const [route, navigate] = useHashRoute();
   const analyst = useAnalystSession();
   // Loads on first visit to Overview or Insights (which shows the dataset's
   // date range), then keeps its data across navigation
-  const overview = useOverview(route === "overview" || route === "insights");
+  // The homepage's live preview reads the same aggregates (one request) but
+  // not the audit log, which only the Overview page shows.
+  const overview = useOverview(
+    route === "overview" || route === "insights" || route === "data" || route === HOME_ROUTE,
+    route === "overview",
+  );
   const insights = useInsights();
 
   // A proposal from this tab's AI Analyst conversation is decided through the
@@ -38,6 +40,7 @@ export default function App() {
     [pendingApproval, analystSessionId, analystDecideFn],
   );
   const actions = useActionCenter({ enabled: route === "actions", analystDecide });
+  const dataSettings = useDataSettings(route === "data");
 
   /** Open the AI Analyst with a question: run it now, or — if the analyst
    *  is busy or awaiting an approval — leave it in the input box. */
@@ -47,10 +50,23 @@ export default function App() {
     else void analyst.send(question);
   }, [analyst, navigate]);
 
+  const goHome = useCallback(() => navigate(HOME_ROUTE), [navigate]);
+
+  if (route === HOME_ROUTE) {
+    return (
+      <HomePage
+        preview={overview}
+        onOpen={navigate}
+        onOpenAnalysis={(kind) => { insights.select(kind); navigate("insights"); }}
+      />
+    );
+  }
+
   return (
     <AppShell
       route={route}
       onNavigate={navigate}
+      onHome={goHome}
       actions={route === "analyst" ? <AnalystActions session={analyst} /> : undefined}
     >
       {route === "analyst" ? (
@@ -62,11 +78,7 @@ export default function App() {
       ) : route === "actions" ? (
         <ActionCenterPage state={actions} analystSessionId={analyst.sessionId} />
       ) : (
-        <PlaceholderPage
-          item={getNavItem(route)}
-          summary={PLACEHOLDER_SUMMARIES[route]}
-          onNavigate={navigate}
-        />
+        <DataSettingsPage state={dataSettings} dataset={overview} />
       )}
     </AppShell>
   );

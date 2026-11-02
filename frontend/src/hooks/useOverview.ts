@@ -22,7 +22,7 @@ export type Load<T> =
 
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
-export function useOverview(enabled: boolean) {
+export function useOverview(enabled: boolean, activityEnabled: boolean = enabled) {
   // The user's explicit choice; null = server default (latest year with sales)
   const [requested, setRequested] = useState<string | null>(null);
   const [overview, setOverview] = useState<Load<OverviewResponse>>({ status: "idle" });
@@ -62,7 +62,7 @@ export function useOverview(enabled: boolean) {
 
   // Audit activity doesn't depend on the period: first visit + Refresh only
   useEffect(() => {
-    if (!enabled || activityKey.current === reloadKey) return;
+    if (!activityEnabled || activityKey.current === reloadKey) return;
     activityKey.current = reloadKey;
 
     const ctrl = new AbortController();
@@ -83,7 +83,7 @@ export function useOverview(enabled: boolean) {
         if (activityKey.current === reloadKey) activityKey.current = null;
       }
     };
-  }, [enabled, reloadKey]);
+  }, [activityEnabled, reloadKey]);
 
   /** The period actually displayed (what the server answered with). */
   const shownPeriod = overview.status === "ready" ? overview.data.period?.id ?? null : requested;

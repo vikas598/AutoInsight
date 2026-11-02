@@ -48,11 +48,16 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "data",
     label: "Data & Settings",
     icon: Database,
-    description: "Connected database, schema and configuration",
+    description: "Explore the connected database and view system settings",
   },
 ];
 
 export const DEFAULT_ROUTE: RouteId = "analyst";
+
+/** The public homepage. Not an app destination, so not in NAV_ITEMS. */
+export const HOME_ROUTE = "home";
+/** Anything the address bar can show: the homepage or an app page. */
+export type AppRoute = RouteId | typeof HOME_ROUTE;
 
 export function isRouteId(value: string): value is RouteId {
   return NAV_ITEMS.some((item) => item.id === value);

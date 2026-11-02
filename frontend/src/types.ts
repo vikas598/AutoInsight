@@ -187,3 +187,70 @@ export interface PendingApproval {
   summary: string;
   assessment: Assessment;
 }
+
+// ---------------------------------------------------------------------------
+// Schema — GET /api/schema (backend/app/api/main.py api_schema)
+// ---------------------------------------------------------------------------
+
+export interface SchemaColumn {
+  name: string;
+  type: string;
+  nullable: boolean;
+  primary_key: boolean;
+  /** Written by the schema service's LLM enrichment step (or a stub). */
+  description: string;
+  /** Allowed values from a CHECK constraint, if any. */
+  check_values: string[];
+}
+
+export interface SchemaTable {
+  name: string;
+  description: string;
+  /** Counted when the server first read the schema; may be stale. */
+  row_count: number;
+  columns: SchemaColumn[];
+  foreign_keys: { column: string; to_table: string; to_column: string }[];
+}
+
+export interface SchemaResponse {
+  table_count: number;
+  total_rows: number;
+  enriched: boolean;
+  tables: SchemaTable[];
+}
+
+/** GET /api/schema/tables/{table}/preview */
+export interface TablePreview {
+  table: string;
+  columns: string[];
+  rows: unknown[][];
+  limit: number;
+  ordered_by: string[];
+  withheld_columns: string[];
+  /** Live COUNT(*) at request time. */
+  row_count: number;
+}
+
+/** GET /api/system/status — non-secret facts only. */
+export interface SystemStatus {
+  app: { name: string; version: string };
+  database: {
+    type: string;
+    reachable: boolean;
+    separate_read_write_roles: boolean;
+    read_role_can_modify: boolean | null;
+    error?: string;
+  };
+  llm: {
+    provider: string;
+    model: string | null;
+    fast_model: string | null;
+    api_key_configured: boolean;
+    custom_endpoint: boolean;
+  };
+  safety: {
+    approval_risk_threshold: number;
+    approval_store: string;
+    approval_store_persistent: boolean;
+  };
+}

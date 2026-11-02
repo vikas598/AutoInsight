@@ -10,6 +10,8 @@ Routes:
     GET  /api/audit?limit=N                — recent audit entries
     GET  /api/dashboard/overview?period=P  — Overview dashboard aggregates
     GET  /api/approvals/pending            — writes paused awaiting approval
+    GET  /api/schema/tables/{t}/preview    — first rows of one table (read-only)
+    GET  /api/system/status                — non-secret system & config status
     POST /api/chat                         — send a query, get a response
     POST /api/approve/{session_id}         — approve or reject a pending write
     POST /api/report/{session_id}          — build a PDF of a session
@@ -35,6 +37,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.graph import build_graph
 from app.services.approval_queue import list_pending, pending_state, session_lock, thread_exists
 from app.services.audit_log import get_audit_logger
+from app.services.data_explorer_service import PREVIEW_MAX_ROWS, UnknownTable, system_status, table_preview
 from app.services.dashboard_service import get_overview
 from app.services.schema_service import get_schema_service
 from app.services.visualization_service import get_visualization_service
@@ -138,6 +141,26 @@ def api_schema() -> dict:
             for t in schema.tables.values()
         ],
     }
+
+
+@app.get("/api/schema/tables/{table}/preview")
+def api_table_preview(
+    table: str,
+    limit: int = Query(10, ge=1, le=PREVIEW_MAX_ROWS),
+) -> dict:
+    """First rows of one discovered table, on the read-only role. Contact fields withheld."""
+    try:
+        return table_preview(table, limit)
+    except UnknownTable:
+        raise HTTPException(status_code=404, detail="Unknown table.")
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="The database is unavailable.")
+
+
+@app.get("/api/system/status")
+def api_system_status() -> dict:
+    """Non-secret status: reachability, roles, models in use, approval settings."""
+    return system_status(app_name=app.title, app_version=app.version, checkpointer=graph.checkpointer)
 
 
 @app.get("/api/audit")

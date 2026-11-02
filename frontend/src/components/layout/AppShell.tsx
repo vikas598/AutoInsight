@@ -9,12 +9,13 @@ import { Topbar } from "./Topbar";
 interface Props {
   route: RouteId;
   onNavigate: (route: RouteId) => void;
+  onHome: () => void;
   /** Page-specific controls rendered on the right of the topbar. */
   actions?: ReactNode;
   children: ReactNode;
 }
 
-export function AppShell({ route, onNavigate, actions, children }: Props) {
+export function AppShell({ route, onNavigate, onHome, actions, children }: Props) {
   const [navOpen, setNavOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const backendStatus = useBackendHealth();
@@ -44,7 +45,7 @@ export function AppShell({ route, onNavigate, actions, children }: Props) {
     <div className="flex h-dvh overflow-hidden bg-canvas">
       {/* Desktop sidebar */}
       <aside className="hidden shrink-0 lg:block">
-        <Sidebar active={route} onNavigate={navigate} backendStatus={backendStatus} />
+        <Sidebar active={route} onNavigate={navigate} onHome={onHome} backendStatus={backendStatus} />
       </aside>
 
       {/* Mobile drawer */}
@@ -55,6 +56,7 @@ export function AppShell({ route, onNavigate, actions, children }: Props) {
             <Sidebar
               active={route}
               onNavigate={navigate}
+              onHome={() => { setNavOpen(false); onHome(); }}
               backendStatus={backendStatus}
               onClose={() => setNavOpen(false)}
             />

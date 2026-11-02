@@ -9,6 +9,8 @@ interface Props {
   active: RouteId;
   onNavigate: (route: RouteId) => void;
   backendStatus: BackendStatus;
+  /** Open the public homepage. */
+  onHome: () => void;
   /** Only passed when shown as a mobile drawer. */
   onClose?: () => void;
 }
@@ -25,12 +27,17 @@ const STATUS_DOT: Record<BackendStatus, string> = {
   offline:  "bg-danger",
 };
 
-export function Sidebar({ active, onNavigate, backendStatus, onClose }: Props) {
+export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose }: Props) {
   return (
     <div className="flex h-full w-sidebar flex-col bg-navy-950 text-navy-100">
       {/* Brand */}
       <div className="flex h-topbar shrink-0 items-center justify-between gap-3 border-b border-navy-800 px-5">
-        <div className="flex items-center gap-3">
+        <a
+          href="#/"
+          onClick={(e) => { e.preventDefault(); onHome(); }}
+          aria-label="AutoInsight home"
+          className="focus-ring-navy -m-1 flex items-center gap-3 rounded-control p-1"
+        >
           <div className="flex h-8 w-8 items-center justify-center rounded-control bg-primary">
             <Gauge className="h-[18px] w-[18px] text-white" aria-hidden />
           </div>
@@ -38,7 +45,7 @@ export function Sidebar({ active, onNavigate, backendStatus, onClose }: Props) {
             <div className="text-[15px] font-semibold tracking-tight text-white">AutoInsight</div>
             <div className="text-2xs text-navy-300">Dealership intelligence</div>
           </div>
-        </div>
+        </a>
         {onClose && (
           <button
             type="button"

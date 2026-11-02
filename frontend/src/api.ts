@@ -1,7 +1,10 @@
 // API client — thin wrapper over fetch. Endpoints and payloads mirror
 // backend/app/api/main.py exactly; this layer only adds readable errors.
 
-import type { AuditEntry, ChatResponse, OverviewResponse, PendingApproval, ReportInfo } from "./types";
+import type {
+  AuditEntry, ChatResponse, OverviewResponse, PendingApproval, ReportInfo,
+  SchemaResponse, SystemStatus, TablePreview,
+} from "./types";
 
 /** A failed request. `status` is 0 when the server could not be reached. */
 export class ApiError extends Error {
@@ -53,7 +56,7 @@ export const api = {
 
   buildReport: (sessionId: string) => post<ReportInfo>(`/api/report/${sessionId}`, {}),
 
-  health: () => request<{ status: string }>("/api/health"),
+  health: (signal?: AbortSignal) => request<{ status: string }>("/api/health", { signal }),
 
   /** Deterministic dashboard aggregates; `period` is a year or "all". */
   overview: (period: string | null, signal?: AbortSignal) =>
@@ -64,6 +67,14 @@ export const api = {
 
   audit: (limit: number, signal?: AbortSignal) =>
     request<{ entries: AuditEntry[]; count: number }>(`/api/audit?limit=${limit}`, { signal }),
+
+  schema: (signal?: AbortSignal) => request<SchemaResponse>("/api/schema", { signal }),
+
+  /** First rows of one discovered table (read-only role, contact fields withheld). */
+  tablePreview: (table: string, limit: number, signal?: AbortSignal) =>
+    request<TablePreview>(`/api/schema/tables/${encodeURIComponent(table)}/preview?limit=${limit}`, { signal }),
+
+  systemStatus: (signal?: AbortSignal) => request<SystemStatus>("/api/system/status", { signal }),
 
   /** Writes currently paused for a decision, across all sessions in this API process. */
   pendingApprovals: (signal?: AbortSignal) =>
