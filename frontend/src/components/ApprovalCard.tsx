@@ -2,7 +2,7 @@
 // approve / reject controls. Nothing is executed until the server confirms a
 // decision; the card stays in place (and usable) if that request fails.
 
-import { Check, ShieldAlert, X } from "lucide-react";
+import { Check, ChevronDown, ShieldAlert, X } from "lucide-react";
 import { DataTable } from "./DataTable";
 import { Button } from "./ui/Button";
 import { explainFactor, riskBand } from "../lib/actions";
@@ -56,11 +56,6 @@ export function ApprovalCard({ assessment, onDecide, submitting, disabled, error
             </h3>
           </div>
         </div>
-        <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-          high ? "border-danger/30 bg-danger-soft text-danger" : "border-warning/30 bg-surface text-warning"
-        }`}>
-          {band.label} · {risk_score}/100
-        </span>
       </header>
 
       <div className="space-y-4 px-4 py-4">
@@ -72,27 +67,40 @@ export function ApprovalCard({ assessment, onDecide, submitting, disabled, error
         </div>
 
         {Object.keys(risk_factors ?? {}).length > 0 && (
-          <div>
-            <div className="eyebrow mb-1.5">Why it needs approval</div>
-            <ul className="divide-y divide-line/70 rounded-control border border-line">
-              {Object.entries(risk_factors).map(([k, v]) => {
-                const f = explainFactor(k, v, assessment);
-                return (
-                  <li key={k} className="flex items-start justify-between gap-3 px-3 py-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-ink">{f.label}</div>
-                      {f.detail && <div className="text-xs text-ink-muted">{f.detail}</div>}
-                    </div>
-                    <div className="shrink-0 text-right text-sm font-semibold tabular-nums text-ink">
-                      +{v}
-                      {f.max !== undefined && <span className="ml-0.5 text-2xs font-normal text-ink-muted">/ {f.max}</span>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-1.5 text-2xs text-ink-muted">The risk score is the sum of these points (0–100).</p>
-          </div>
+          <details className="group rounded-control border border-line">
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded-control px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink [&::-webkit-details-marker]:hidden">
+              Why does this need approval?
+              <ChevronDown className="ml-auto h-4 w-4 text-ink-muted transition-transform duration-200 group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="border-t border-line/70 px-3 pb-3 pt-2.5">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="eyebrow">Risk score</span>
+                <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                  high ? "border-danger/30 bg-danger-soft text-danger" : "border-warning/30 bg-surface text-warning"
+                }`}>
+                  {band.label} · {risk_score}/100
+                </span>
+              </div>
+              <ul className="divide-y divide-line/70 rounded-control border border-line">
+                {Object.entries(risk_factors).map(([k, v]) => {
+                  const f = explainFactor(k, v, assessment);
+                  return (
+                    <li key={k} className="flex items-start justify-between gap-3 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-ink">{f.label}</div>
+                        {f.detail && <div className="text-xs text-ink-muted">{f.detail}</div>}
+                      </div>
+                      <div className="shrink-0 text-right text-sm font-semibold tabular-nums text-ink">
+                        +{v}
+                        {f.max !== undefined && <span className="ml-0.5 text-2xs font-normal text-ink-muted">/ {f.max}</span>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-1.5 text-2xs text-ink-muted">The risk score is the sum of these points (0–100).</p>
+            </div>
+          </details>
         )}
 
         {preview_columns?.length > 0 && (

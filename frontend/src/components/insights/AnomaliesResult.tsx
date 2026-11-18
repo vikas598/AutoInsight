@@ -3,8 +3,8 @@
 // "Price vs cost" is arithmetic on returned fields, labelled as such.
 // Flagged records are statistical outliers for review — not errors or fraud.
 
-import { ChartRenderer } from "../ChartRenderer";
-import { formatValue, isNumeric } from "../../lib/format";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { formatINRShort, formatValue, isNumeric } from "../../lib/format";
 import type { AnomalySummary, ChatResponse } from "../../types";
 import { FollowUps, Interpretation, KeyFindings, SectionTitle, StatStrip } from "./ResultParts";
 
@@ -27,12 +27,53 @@ interface Props {
 const inr = (v: unknown) => formatValue(v, "currency");
 const pct = (v: number) => `${(v * 100).toLocaleString("en-IN", { maximumFractionDigits: 1 })}%`;
 
+const TOP_N = 10;
+const COLOR = { listed: "#cbd5e1", sold: "#2563eb", below: "#d97706" } as const;
+
+/** Solid tooltip with the plain facts about one flagged sale. */
+function SaleTooltip({ active, payload }: { active?: boolean; payload?: { payload?: Row & { name: string } }[] }) {
+  const r = active ? payload?.[0]?.payload : undefined;
+  if (!r) return null;
+  const below = isNumeric(r.cost_price) && r.sale_price < r.cost_price;
+  return (
+    <div className="rounded-control border border-line bg-white px-3 py-2 shadow-lg">
+      <div className="text-xs font-semibold text-ink">{r.name}</div>
+      <dl className="mt-1 space-y-0.5 whitespace-nowrap text-xs text-ink-secondary">
+        <div className="flex justify-between gap-4"><dt>Listed price</dt><dd className="font-medium text-ink">{formatINRShort(r.listed_price)}</dd></div>
+        <div className="flex justify-between gap-4"><dt>Sold for</dt><dd className="font-medium text-ink">{formatINRShort(r.sale_price)}</dd></div>
+        <div className="flex justify-between gap-4"><dt>Discount</dt><dd className="font-medium text-ink">{pct(r.discount_pct)}</dd></div>
+        {isNumeric(r.cost_price) && (
+          <div className="flex justify-between gap-4"><dt>Dealer cost</dt><dd className="font-medium text-ink">{formatINRShort(r.cost_price)}</dd></div>
+        )}
+      </dl>
+      {below && <div className="mt-1.5 text-xs font-medium text-warning">Sold below the dealer’s cost</div>}
+    </div>
+  );
+}
+
+const valueLabel = (p: { x?: unknown; y?: unknown; width?: unknown; height?: unknown; value?: unknown }) => (
+  <text x={Number(p.x ?? 0) + Number(p.width ?? 0) + 8} y={Number(p.y ?? 0) + Number(p.height ?? 0) / 2} dy={4.5}
+        fontSize={12} fill="#0f172a">
+    {formatINRShort(Number(p.value))}
+  </text>
+);
+
+function Swatch({ color, children }: { color: string; children: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} aria-hidden />
+      {children}
+    </span>
+  );
+}
+
 export function AnomaliesResult({ response, summary, onAsk }: Props) {
   const rows = (response.chart_config?.data ?? []) as unknown as Row[];
   const hasCost = rows.some((r) => isNumeric(r.cost_price));
   const belowCost = hasCost ? rows.filter((r) => r.sale_price < r.cost_price).length : null;
   const rate = summary.total_records ? summary.anomalies_found / summary.total_records : 0;
   const top = rows[0];
+  const chartRows = rows.slice(0, TOP_N).map((r) => ({ ...r, name: `Sale #${r.sale_id}` }));
 
   return (
     <div className="space-y-6">
@@ -45,11 +86,35 @@ export function AnomaliesResult({ response, summary, onAsk }: Props) {
         { label: "Measures compared", value: "5", hint: "Prices and discounts" },
       ]} />
 
-      <section className="card px-2 pb-3 pt-4 sm:px-3" aria-label="Anomaly chart">
-        <div className="px-3 pb-2">
-          <SectionTitle sub="Sale price vs. discount %">Flagged sales</SectionTitle>
+      <section className="card p-5" aria-label="Most unusual sales">
+        <SectionTitle sub="What each car was listed at, compared with what it actually sold for">
+          {`The ${Math.min(TOP_N, rows.length)} most unusual sales`}
+        </SectionTitle>
+        <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-secondary">
+          <Swatch color={COLOR.listed}>Listed price</Swatch>
+          <Swatch color={COLOR.sold}>Sold for</Swatch>
+          <Swatch color={COLOR.below}>Sold for (below dealer cost)</Swatch>
         </div>
-        <ChartRenderer config={response.chart_config} />
+        <div style={{ height: chartRows.length * 56 + 8 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartRows} layout="vertical" margin={{ top: 0, right: 90, left: 0, bottom: 0 }} barCategoryGap={10} barGap={2}>
+              <CartesianGrid horizontal={false} stroke="#e9eef5" />
+              <XAxis type="number" hide domain={[0, "dataMax"]} />
+              <YAxis type="category" dataKey="name" width={84} tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: "#475569" }} />
+              <Tooltip content={<SaleTooltip />} cursor={{ fill: "rgba(37, 99, 235, 0.06)" }}
+                       wrapperStyle={{ zIndex: 50, outline: "none" }} />
+              <Bar dataKey="listed_price" fill={COLOR.listed} radius={[0, 3, 3, 0]} maxBarSize={14}>
+                <LabelList dataKey="listed_price" content={valueLabel} />
+              </Bar>
+              <Bar dataKey="sale_price" radius={[0, 3, 3, 0]} maxBarSize={14}>
+                {chartRows.map((r) => (
+                  <Cell key={String(r.sale_id)} fill={isNumeric(r.cost_price) && r.sale_price < r.cost_price ? COLOR.below : COLOR.sold} />
+                ))}
+                <LabelList dataKey="sale_price" content={valueLabel} />
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       </section>
 
       <section aria-label="Flagged sales table">

@@ -47,7 +47,7 @@ export function MetricCard({ label, icon: Icon, value, caption, delta, deltaNote
       ) : (
         <>
           {/* Keyed by value so a new figure (e.g. after a period change) fades in */}
-          <p key={value} className="mt-2 animate-fade-up text-[1.75rem] font-semibold leading-tight tracking-tight text-ink tabular-nums">{value}</p>
+          <p key={value} className="mt-2 animate-fade-up font-display text-[1.75rem] font-semibold leading-tight tracking-tight text-ink tabular-nums">{value}</p>
           {caption && <p className="mt-1 text-xs leading-snug text-ink-muted">{caption}</p>}
           <div className="mt-auto pt-3">
             {delta ? <Delta {...delta} /> : deltaNote ? <p className="text-xs text-ink-muted">{deltaNote}</p> : null}

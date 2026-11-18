@@ -37,7 +37,7 @@ export function InventoryOverview({ inventory }: { inventory: OverviewResponse["
       ) : (
         <>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold tabular-nums text-ink">{formatValue(total, "count")}</span>
+            <span className="font-display text-2xl font-semibold tabular-nums text-ink">{formatValue(total, "count")}</span>
             <span className="text-sm text-ink-secondary">vehicle records</span>
           </div>
 

@@ -273,7 +273,6 @@ def _handle_write(state: AutoInsightState) -> dict:
         "response": (
             f"I prepared a {assessment.operation} on `{assessment.target_table}` "
             f"affecting {assessment.affected_rows} row(s). "
-            f"Risk score: {assessment.risk_score}/100. "
             "Review the preview and approve or reject."
         ),
         "error": None,

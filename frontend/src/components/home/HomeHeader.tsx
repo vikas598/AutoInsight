@@ -25,7 +25,7 @@ export function HomeHeader({ sections, onScrollTo, onOpenApp }: Props) {
           <span className="flex h-8 w-8 items-center justify-center rounded-control bg-primary">
             <Gauge className="h-[18px] w-[18px] text-white" aria-hidden />
           </span>
-          <span className="text-lg font-semibold tracking-tight text-white">
+          <span className="font-display text-lg font-semibold tracking-tight text-white">
             Auto<span className="text-[#60a5fa]">Insight</span>
           </span>
         </button>

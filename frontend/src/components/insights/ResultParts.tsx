@@ -50,7 +50,7 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
       {stats.map((s) => (
         <div key={s.label} className="bg-surface px-4 py-3">
           <dt className="text-xs text-ink-muted">{s.label}</dt>
-          <dd className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{s.value}</dd>
+          <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums text-ink">{s.value}</dd>
           {s.hint && <dd className="mt-0.5 text-2xs leading-snug text-ink-muted">{s.hint}</dd>}
         </div>
       ))}

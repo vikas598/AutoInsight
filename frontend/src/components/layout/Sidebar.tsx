@@ -42,7 +42,7 @@ export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose }: 
             <Gauge className="h-[18px] w-[18px] text-white" aria-hidden />
           </div>
           <div className="leading-tight">
-            <div className="text-[0.9375rem] font-semibold tracking-tight text-white">AutoInsight</div>
+            <div className="font-display text-[0.9375rem] font-semibold tracking-tight text-white">AutoInsight</div>
             <div className="text-2xs text-navy-300">Dealership intelligence</div>
           </div>
         </a>

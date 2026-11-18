@@ -68,7 +68,7 @@ function Summary({ state }: { state: ActionCenterState }) {
       {tiles.map((t) => (
         <div key={t.label} className="bg-surface px-4 py-3">
           <dt className="text-xs text-ink-muted">{t.label}</dt>
-          <dd className="mt-0.5 text-2xl font-semibold tabular-nums text-ink">{t.value}</dd>
+          <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-ink">{t.value}</dd>
           <dd className="text-2xs text-ink-muted">{t.hint}</dd>
         </div>
       ))}
