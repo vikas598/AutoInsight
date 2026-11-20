@@ -88,6 +88,9 @@ export const api = {
   addConnection: (body: NewConnection) => post<Connection>("/api/connections", body),
   connect: (id: string) => post<Connection>(`/api/connections/${encodeURIComponent(id)}/connect`, {}),
   disconnect: (id: string) => post<Connection>(`/api/connections/${encodeURIComponent(id)}/disconnect`, {}),
+  /** Admins: put a built-in demo database back to its seed data. */
+  resetDemo: (id: string) =>
+    post<{ connection_id: string; tables: Record<string, number>; seconds: number }>(`/api/connections/${encodeURIComponent(id)}/reset`, {}),
   removeConnection: (id: string) =>
     request<void>(`/api/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
 

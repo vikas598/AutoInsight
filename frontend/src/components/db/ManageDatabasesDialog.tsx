@@ -5,7 +5,7 @@
 // them, stores them encrypted and never sends them back.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CircleAlert, Database, Plug, PlugZap, Plus, Trash2, X } from "lucide-react";
+import { CircleAlert, Database, Plug, PlugZap, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import type { ConnectionsState } from "../../hooks/useConnections";
 import type { Connection } from "../../types";
 import { Button } from "../ui/Button";
@@ -17,20 +17,23 @@ interface Props {
   connections: ConnectionsState;
   /** Open a database right after connecting or adding it. */
   onOpenDb: (id: string) => void;
+  /** Admins may reset the built-in demo databases to their seed data. */
+  canReset: boolean;
 }
 
 const inputCls =
   "focus-ring h-9 w-full rounded-control border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted";
 
-export function ManageDatabasesDialog({ open, onClose, connections, onOpenDb }: Props) {
+export function ManageDatabasesDialog({ open, onClose, connections, onOpenDb, canReset }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState<{ tone: "error" | "ok"; text: string } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState<string | null>(null);
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) { d.showModal(); setMessage(null); setConfirmRemove(null); }
+    if (open && !d.open) { d.showModal(); setMessage(null); setConfirmRemove(null); setConfirmReset(null); }
     if (!open && d.open) d.close();
   }, [open]);
 
@@ -39,13 +42,15 @@ export function ManageDatabasesDialog({ open, onClose, connections, onOpenDb }: 
   const custom = all.filter((c) => c.kind === "custom");
   const full = connected.length >= maxConnected;
 
-  const act = async (c: Connection, action: "connect" | "disconnect" | "remove") => {
+  const act = async (c: Connection, action: "connect" | "disconnect" | "remove" | "reset") => {
     setMessage(null);
     const r = await connections[action](c.id);
     if (!r.ok) setMessage({ tone: "error", text: r.message });
     else if (action === "connect") setMessage({ tone: "ok", text: `${c.name} is connected.` });
     else if (action === "remove") setMessage({ tone: "ok", text: `${c.name} was removed.` });
+    else if (action === "reset") setMessage({ tone: "ok", text: `${c.name} is back to its demo data. Press Refresh on open pages to see it.` });
     setConfirmRemove(null);
+    setConfirmReset(null);
   };
 
   return (
@@ -91,7 +96,11 @@ export function ManageDatabasesDialog({ open, onClose, connections, onOpenDb }: 
             {builtins.map((c) => (
               <DbRow key={c.id} c={c} busy={changing === c.id} full={full}
                      onConnect={() => act(c, "connect")} onDisconnect={() => act(c, "disconnect")}
-                     onOpen={() => { onOpenDb(c.id); onClose(); }} />
+                     onOpen={() => { onOpenDb(c.id); onClose(); }}
+                     onReset={canReset && c.connected && confirmReset !== c.id ? () => setConfirmReset(c.id) : undefined}
+                     confirmReset={confirmReset === c.id
+                       ? { onConfirm: () => act(c, "reset"), onCancel: () => setConfirmReset(null) }
+                       : undefined} />
             ))}
           </ul>
         </section>
@@ -134,9 +143,11 @@ interface RowProps {
   onOpen: () => void;
   onRemove?: () => void;
   confirmRemove?: { onConfirm: () => void; onCancel: () => void };
+  onReset?: () => void;
+  confirmReset?: { onConfirm: () => void; onCancel: () => void };
 }
 
-function DbRow({ c, busy, full, onConnect, onDisconnect, onOpen, onRemove, confirmRemove }: RowProps) {
+function DbRow({ c, busy, full, onConnect, onDisconnect, onOpen, onRemove, confirmRemove, onReset, confirmReset }: RowProps) {
   return (
     <li className="px-3.5 py-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -165,11 +176,26 @@ function DbRow({ c, busy, full, onConnect, onDisconnect, onOpen, onRemove, confi
               {busy ? "Connecting…" : "Connect"}
             </Button>
           )}
+          {onReset && (
+            <Button size="sm" variant="ghost" icon={RotateCcw} onClick={onReset} disabled={busy}
+                    aria-label={`Reset ${c.name} to its demo data`} title="Reset to the demo data" />
+          )}
           {onRemove && (
             <Button size="sm" variant="ghost" icon={Trash2} onClick={onRemove} disabled={busy} aria-label={`Remove ${c.name}`} />
           )}
         </div>
       </div>
+      {confirmReset && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-control bg-warning-soft px-3 py-2 text-sm text-ink">
+          <span>Reset {c.name}? Every change made to its data is undone and it goes back to the original demo data. This is recorded in the audit log.</span>
+          <span className="flex gap-1.5">
+            <Button size="sm" onClick={confirmReset.onCancel} disabled={busy}>Cancel</Button>
+            <Button size="sm" variant="primary" onClick={confirmReset.onConfirm} disabled={busy} aria-busy={busy}>
+              {busy ? "Resetting…" : "Reset"}
+            </Button>
+          </span>
+        </div>
+      )}
       {confirmRemove && (
         <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-control bg-danger-soft px-3 py-2 text-sm text-danger">
           Remove {c.name}? Its saved address is deleted; the database itself is not touched.

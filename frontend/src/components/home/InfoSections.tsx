@@ -22,7 +22,7 @@ function SectionHeading({ eyebrow, title, id, center = false }: { eyebrow: strin
 // ---------------------------------------------------------------------------
 
 const CHALLENGES: { icon: LucideIcon; label: string }[] = [
-  { icon: Layers, label: "Data spread across sales, service and inventory records" },
+  { icon: Layers, label: "Data spread across many tables and systems" },
   { icon: Clock, label: "Reports that take hours to put together" },
   { icon: TrendingDown, label: "Opportunities noticed too late" },
   { icon: HelpCircle, label: "Patterns that are hard to spot by eye" },
@@ -33,9 +33,9 @@ export function ChallengeSection() {
     <section aria-labelledby="challenge-heading" className="bg-surface">
       <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2">
         <Reveal className="reveal">
-          <SectionHeading eyebrow="The challenge" id="challenge-heading" title="Plenty of dealership data, not enough answers" />
+          <SectionHeading eyebrow="The challenge" id="challenge-heading" title="Plenty of data, not enough answers" />
           <p className="mt-4 max-w-lg text-base leading-relaxed text-ink-secondary">
-            Every sale, lead and service visit is recorded — but turning those records into clear answers usually
+            Every order, visit and transaction is recorded — but turning those records into clear answers usually
             means spreadsheets, manual queries and waiting on someone technical.
           </p>
         </Reveal>
@@ -59,8 +59,8 @@ export function ChallengeSection() {
 const STEPS: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Database,
-    title: "Your data, already connected",
-    body: "AutoInsight reads your dealership database through a read-only connection your administrator sets up once.",
+    title: "Connect a database",
+    body: "Pick a built-in demo or add any PostgreSQL database. AutoInsight reads it through a read-only connection and learns its tables.",
   },
   {
     icon: MessageSquareText,
@@ -107,9 +107,9 @@ type Destination = { route: Exclude<RouteId, "insights"> } | { analysis: Analysi
 
 const FEATURES: { icon: LucideIcon; title: string; body: string; to: Destination; action: string }[] = [
   { icon: Bot, title: "AI Analyst", body: "Ask questions about your business data in plain English and get answers with charts.", to: { route: "analyst" }, action: "Open the AI Analyst" },
-  { icon: TrendingUp, title: "Sales forecasting", body: "Project future sales or revenue from your monthly history.", to: { analysis: "forecast" }, action: "Run a forecast" },
-  { icon: Users, title: "Customer segmentation", body: "Group customers by how often they buy and how much they spend.", to: { analysis: "segments" }, action: "Segment customers" },
-  { icon: ScanSearch, title: "Anomaly detection", body: "Surface sales with unusual prices or discounts for review.", to: { analysis: "anomalies" }, action: "Find unusual sales" },
+  { icon: TrendingUp, title: "Forecasting", body: "Project the measures that matter — orders, revenue, appointments — from monthly history.", to: { analysis: "forecast" }, action: "Run a forecast" },
+  { icon: Users, title: "Segmentation", body: "Group customers, patients or investors by how they behave.", to: { analysis: "segments" }, action: "Run a segmentation" },
+  { icon: ScanSearch, title: "Anomaly detection", body: "Surface records with unusual values — prices, discounts, bills — for review.", to: { analysis: "anomalies" }, action: "Find unusual records" },
   { icon: ShieldCheck, title: "Controlled operations", body: "Review, approve or reject proposed data changes, with a full audit trail.", to: { route: "actions" }, action: "Open the Action Center" },
 ];
 

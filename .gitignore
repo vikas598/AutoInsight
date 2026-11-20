@@ -15,3 +15,11 @@ backend/data/
 
 # Third-party sample SQL downloaded by database/setup_sample.py
 database/.samples/
+
+# Frontend dependencies and build caches (reinstall with `npm install`)
+node_modules/
+frontend/.vite/
+
+# Runtime output: the audit log and generated PDF reports
+backend/logs/*.jsonl
+backend/reports/*.pdf

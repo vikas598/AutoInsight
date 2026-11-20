@@ -1,14 +1,20 @@
 # AutoInsight
 
-AutoInsight is a multi-agent conversational AI data analyst designed for the automobile industry. It enables non-technical
-users to interact with business databases using natural language. The system combines a Supervisor/Router agent with
-specialist agents for SQL generation and ML analytics, supported by deterministic tools for schema introspection, safety
-validation, and visualization — all coordinated through LangGraph.
+AutoInsight is a multi-agent conversational AI data analyst for PostgreSQL databases. It lets non-technical users ask
+questions about business data in plain language, run forecasts, segmentations and anomaly checks, and propose data
+changes that pass a safety pipeline and, when risky, wait for an admin's approval. A Supervisor/Router agent hands work
+to specialist agents for SQL generation and ML analytics, supported by deterministic tools for schema introspection,
+safety validation and visualization — all coordinated through LangGraph.
+
+It ships with four built-in demo databases (a car dealership, a retailer, a hospital and a synthetic Indian stock
+market), works with any PostgreSQL database added by URI, lets each user keep several databases open at once, and has
+accounts with admin and analyst roles. For a guided walkthrough, see [docs/DEMO.md](docs/DEMO.md).
 
 | Layer | Stack |
 |---|---|
 | Backend | Python 3.12, FastAPI, LangGraph, SQLAlchemy, sqlglot, scikit-learn, statsmodels, reportlab |
-| Database | PostgreSQL 15+ (8-table Indian car-dealership schema, synthetic seed data) |
+| Database | PostgreSQL 15+ (four demo databases with synthetic data, or any database by URI) |
+| App store | SQLite (`backend/data/app.db`): accounts, sessions, paused approvals, chat history, connections |
 | LLM | Any OpenAI-compatible provider — Groq (default, free tier), OpenAI, Together, or a custom endpoint |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, Recharts |
 
@@ -20,31 +26,38 @@ validation, and visualization — all coordinated through LangGraph.
 AutoInsight/
 ├── backend/
 │   ├── app/
-│   │   ├── agents/          # supervisor, sql_agent, ml_agent
-│   │   ├── services/        # schema, safety pipeline, SQL executor, ML, visualization, audit log, ...
-│   │   ├── api/main.py      # FastAPI routes
-│   │   ├── graph.py         # LangGraph wiring
-│   │   ├── db.py            # read / write engines
-│   │   ├── llm.py           # provider-agnostic LLM client
-│   │   └── .env.example     # template for your .env
-│   ├── test/                # smoke-test scripts
-│   ├── logs/                # audit.jsonl (append-only audit trail)
-│   ├── reports/             # generated PDF reports
+│   │   ├── agents/              # supervisor, sql_agent, ml_agent
+│   │   ├── services/            # schema, safety pipeline, SQL executor, ML models, visualization, audit log, …
+│   │   ├── api/main.py          # FastAPI routes (route list at the top of the file)
+│   │   ├── auth.py              # accounts, sessions, roles
+│   │   ├── connections.py       # several databases: built-in list, databases added by URI, engines
+│   │   ├── builtin_connections.json  # the demo databases and their profiles / insights / overview specs
+│   │   ├── profiles.py          # what the AI Analyst knows about each database
+│   │   ├── insights.py          # forecast / segmentation / anomaly specs → validated SQL
+│   │   ├── overview.py          # Overview dashboard specs → validated SQL
+│   │   ├── demo_reset.py        # restore a demo database's seed data
+│   │   ├── graph.py             # LangGraph wiring
+│   │   ├── db.py                # read / write engines per database
+│   │   ├── llm.py               # provider-agnostic LLM client
+│   │   └── .env.example         # template for your .env
+│   ├── test/                    # test scripts (see section 5)
+│   ├── data/                    # app store and encryption key (created at runtime, git-ignored)
+│   ├── logs/                    # audit.jsonl — append-only audit trail (git-ignored)
+│   ├── reports/                 # generated PDF reports (git-ignored)
 │   ├── requirements.txt
-│   └── run_api.py           # starts the API on :8000
+│   └── run_api.py               # starts the API on :8000
 ├── database/
-│   ├── schema.sql           # tables, CHECK constraints, updated_at triggers
-│   ├── db_users.sql         # restricted reader / writer roles
-│   ├── generate_seed_data.py# deterministic seed generator (stdlib only)
-│   ├── seed.sql             # generated seed data
-│   └── test_db.py           # connection check
-├── frontend/                # React + Vite app (dev server on :5173)
-├── pyproject.toml / uv.lock # Python dependencies (uv)
+│   ├── schema.sql, seed.sql, generate_seed_data.py   # the car dealership
+│   ├── retail/ clinic/ markets/ # the other demo databases (same three files each)
+│   ├── db_users.sql             # restricted reader / writer roles
+│   ├── setup_demo.py            # builds every demo database
+│   ├── setup_sample.py          # loads the Chinook sample, to try a database AutoInsight has never seen
+│   └── verify_seed_data.py      # checks the generated data without a database
+├── docs/DEMO.md                 # a 10-minute demo script
+├── frontend/                    # React + Vite app (dev server on :5173)
+├── pyproject.toml / uv.lock     # Python dependencies (uv)
 └── README.md
 ```
-
-> **Note:** `database/` is listed in `.gitignore`. If you cloned the repo and the folder is missing, get the
-> `database/` files from the project owner. Without them you cannot create the schema or the seed data.
 
 ---
 
@@ -359,7 +372,15 @@ Run them in this order, from the lowest layer to the highest:
 5. `test_write_flow.py` — full approve/reject interrupt cycle against the real DB
 6. `test_ml_agent.py` — forecasting, clustering and anomaly detection
 7. `test_visualization.py` — chart-type selection and PDF export
-8. `test_dashboard.py`, `test_insights.py`, `test_action_center.py`, `test_data_settings.py` — API endpoints for each page
+8. `test_insights.py`, `test_action_center.py`, `test_data_settings.py` — API endpoints for each page
+
+These need no LLM, and use a throwaway app store and audit log:
+
+- `test_sql_guards.py`, `test_phase3.py` — SQL validation, risk scoring on real primary keys, large-schema handling
+- `test_auth.py` — accounts, sessions, roles, per-user privacy
+- `test_phase4.py` — Insights on all four demo databases, spec validation
+- `test_phase5.py` — the Overview on all four demo databases, checked against direct SQL
+- `test_phase6.py` — resetting a demo database (changes the clinic's data, then restores it)
 
 `test_write_flow.py` writes to the database. Each run adds one test lead. To remove them:
 
@@ -381,4 +402,7 @@ You can also reseed from scratch (see [1.6](#16-resetting--re-seeding)).
 | `ModuleNotFoundError: No module named 'app'` | Run from `backend/`, with `PYTHONPATH=.` for the test scripts. |
 | Frontend shows network errors | The backend isn't running on port 8000. |
 | LLM returns empty / `json_validate_failed` | You're using a reasoning model. Switch to `llama-3.3-70b-versatile`. |
-| Code changes don't seem to apply (Windows) | Delete the `__pycache__` folders under `backend/app` and restart the API. |
+| Code changes don't seem to apply (Windows) | Delete the `__pycache__` folders under `backend/app` and restart the API. The auto-reloader sometimes stalls on Windows; stopping and starting `run_api.py` always works. |
+| "The AI service's daily usage limit has been reached" | Groq's free tier allows about 200,000 tokens a day per model. Wait (the message says how long), switch `LLM_MODEL`, or use a paid tier. Insights and the Overview still work without the LLM. |
+| Every page asks you to log in | Expected: create an account. The first account on a new installation becomes the admin. |
+| A demo database's data was changed during a demo | As an admin: **Connect or manage** → the reset button next to it. Or `python database/setup_demo.py --reset <name>`. |

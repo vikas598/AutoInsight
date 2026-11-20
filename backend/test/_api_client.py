@@ -26,6 +26,7 @@ if "app" in sys.modules:
 
 _tmp = Path(tempfile.mkdtemp(prefix="autoinsight-test-"))
 os.environ["APP_DB_PATH"] = str(_tmp / "app.db")
+os.environ["AUDIT_LOG_PATH"] = str(_tmp / "audit.jsonl")   # keep test decisions out of the real log
 atexit.register(shutil.rmtree, _tmp, ignore_errors=True)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # backend/

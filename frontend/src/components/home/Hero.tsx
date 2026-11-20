@@ -13,8 +13,8 @@ interface Props {
 
 const HIGHLIGHTS = [
   { icon: MessageSquareText, label: "Plain-language analytics" },
-  { icon: BarChart3, label: "Sales forecasting and trends" },
-  { icon: Users, label: "Customer segmentation" },
+  { icon: BarChart3, label: "Forecasts and trends" },
+  { icon: Users, label: "Segments and unusual records" },
   { icon: ShieldCheck, label: "Approval-controlled data changes" },
 ];
 
@@ -39,15 +39,15 @@ export function Hero({ onExplore, onHowItWorks }: Props) {
       <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pb-24 lg:pt-20">
         <div className="stagger">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#60a5fa]">
-            AI-powered automotive business intelligence
+            AI business intelligence for any PostgreSQL database
           </p>
           <h1 id="hero-heading" className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl">
-            Your dealership data has answers.
+            Your business data has answers.
             <span className="block text-[#60a5fa]">Ask the right questions.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-navy-100 sm:text-lg">
-            Turn your sales, inventory, customer and service records into clear answers, forecasts and
-            safer business decisions — by asking in plain language.
+            Connect your own database, or try the built-in demos for a car dealership, a retailer, a hospital and a
+            stock market. Turn their records into clear answers, forecasts and safer decisions — by asking in plain language.
           </p>
 
           <div className="mt-8 flex flex-wrap gap-3">

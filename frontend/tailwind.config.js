@@ -10,8 +10,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
+        // Loaded from Google Fonts in index.html; system fonts if that fails
         sans: ["Inter", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
-        mono: ["JetBrains Mono", "Consolas", "monospace"],
+        display: ["Archivo", "Inter", "system-ui", "sans-serif"],
+        mono: ["IBM Plex Mono", "JetBrains Mono", "Consolas", "monospace"],
       },
       fontSize: {
         "2xs": ["0.6875rem", { lineHeight: "1rem" }],

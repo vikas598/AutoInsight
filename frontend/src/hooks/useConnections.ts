@@ -63,13 +63,14 @@ export function useConnections() {
   const connect = useCallback((id: string) => run(id, () => api.connect(id)), [run]);
   const disconnect = useCallback((id: string) => run(id, () => api.disconnect(id)), [run]);
   const remove = useCallback((id: string) => run(id, () => api.removeConnection(id)), [run]);
+  const reset = useCallback((id: string) => run(id, async () => { await api.resetDemo(id); }), [run]);
   const add = useCallback((body: NewConnection) => run("new", () => api.addConnection(body)), [run]);
 
   const all = useMemo(() => (list.status === "ready" ? list.data : []), [list]);
   const connected = useMemo(() => all.filter((c) => c.connected), [all]);
   const byId = useCallback((id: string | null) => all.find((c) => c.id === id) ?? null, [all]);
 
-  return { list, all, connected, maxConnected, byId, refresh, connect, disconnect, remove, add, changing };
+  return { list, all, connected, maxConnected, byId, refresh, connect, disconnect, remove, reset, add, changing };
 }
 
 export type ConnectionsState = ReturnType<typeof useConnections>;

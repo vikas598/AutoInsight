@@ -32,8 +32,6 @@ langchain-openai>=0.2.0
 scikit-learn>=1.5.0
 pandas>=2.2.0
 numpy>=1.26.0
-pmdarima>=2.0.4
-prophet>=1.1.5
 
 # ---- Reports (Step 8) ----
 reportlab>=4.2.0

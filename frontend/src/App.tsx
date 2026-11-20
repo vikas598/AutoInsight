@@ -221,6 +221,7 @@ function MainApp({ user, auth, location, navigate, analysisRequest, clearAnalysi
         onClose={() => setManageOpen(false)}
         connections={connections}
         onOpenDb={(id) => switchDb(id)}
+        canReset={isAdmin}
       />
     </>
   );

@@ -14,6 +14,7 @@ Connections:
     POST   /api/connections/{id}/connect          — connect (max MAX_CONNECTED at once)
     POST   /api/connections/{id}/disconnect       — disconnect, closing its engines
     DELETE /api/connections/{id}                  — remove a custom database
+    POST   /api/connections/{id}/reset            — admins: restore a demo database's seed data
 
 Per database ({id} = connection id, e.g. dealership, retail):
     GET  /api/db/{id}/schema                      — introspected schema
@@ -79,6 +80,7 @@ from app.connections import (
     use_connection,
 )
 from app.agents.ml_agent import run_analysis
+from app.demo_reset import ResetError, reset_demo
 from app.graph import build_graph
 from app.insights import catalog as insights_catalog
 from app.insights import get_spec
@@ -377,6 +379,17 @@ def api_disconnect(connection_id: str) -> dict:
         return get_registry().disconnect(connection_id, _me().id).public()
     except ConnectionProblem as e:
         raise _problem(e)
+
+
+@app.post("/api/connections/{connection_id}/reset")
+def api_reset_demo(connection_id: str) -> dict:
+    """Admins only: put a built-in demo database back to its seed data (audited)."""
+    admin = _require_admin()
+    _connected(connection_id)
+    try:
+        return reset_demo(connection_id, by=admin.email)
+    except ResetError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.delete("/api/connections/{connection_id}", status_code=204)

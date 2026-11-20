@@ -40,7 +40,7 @@ export function HomePage({ onOpen, onOpenAnalysis }: Props) {
         <FinalCta onOpen={onOpen} />
       </main>
       <footer className="bg-navy-950 px-4 py-6 text-center text-xs text-navy-300">
-        AutoInsight — AI data analyst for automobile dealerships
+        AutoInsight — AI data analyst for any PostgreSQL database
       </footer>
     </div>
   );
@@ -57,7 +57,7 @@ function FinalCta({ onOpen }: { onOpen: (route: RouteId) => void }) {
       <Reveal className="stagger mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-4 py-14 sm:px-6">
         <div className="max-w-xl">
           <h2 id="cta-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            Ready to turn your dealership data into decisions?
+            Ready to turn your data into decisions?
           </h2>
           <p className="mt-2 text-navy-100">Open AutoInsight and see what your data can tell you.</p>
         </div>
