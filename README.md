@@ -152,6 +152,30 @@ psql -U postgres -d autoinsight -f database/seed.sql
 
 The roles are created only if they don't already exist, so `db_users.sql` is safe to run again.
 
+### 1.7 Built-in demo databases (dealership, retail, clinic, markets)
+
+One script builds every built-in demo database on your local server, applies the schema, grants the two app roles
+(taken from `DATABASE_URL_READ` / `DATABASE_URL_WRITE` in `.env`) and loads the seed data. It asks for the
+`postgres` password, or reads it from `PGPASSWORD`, and never stores it.
+
+```bash
+python database/setup_demo.py                  # build every demo database that doesn't exist yet
+python database/setup_demo.py --reset retail   # drop and rebuild one (restores its demo data)
+```
+
+| Name | Database | Contents |
+|---|---|---|
+| `dealership` | `autoinsight` | Car dealership (steps 1.1–1.4 above) |
+| `retail` | `autoinsight_retail` | Retailer: stores, customers, products, inventory, orders, order items, returns |
+| `clinic` | `autoinsight_clinic` | Hospital: departments, doctors, patients, appointments, treatments, invoices |
+| `markets` | `autoinsight_markets` | **Synthetic** Indian market data: 14 fictional NSE-style companies, an index, gold, silver, investors, trades |
+
+All cover Jan 2022 – Dec 2024 and have planted patterns for forecasting, segmentation and anomaly detection
+(listed at the top of each `generate_seed_data.py`). The market data is made up for education and demos — the
+companies are fictional and nothing in it is investment advice.
+
+To change a generator and check the result without a database: `python database/verify_seed_data.py`.
+
 ---
 
 ## 2. Configure the backend
