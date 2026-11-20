@@ -119,6 +119,29 @@ def get_llm_client():
     return OpenAI(api_key=config.api_key, base_url=config.base_url)
 
 
+class LLMRateLimited(RuntimeError):
+    """
+    The provider refused the request because a usage limit was reached. The
+    message is safe to show users: it never includes the provider's raw
+    error (which can contain account / organisation ids).
+    """
+
+
+def _rate_limit_message(err: Exception) -> str:
+    import re
+    raw = str(err)
+    wait = re.search(r"try again in ((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)", raw)
+    daily = "per day" in raw or "TPD" in raw or "RPD" in raw
+    when = ""
+    if wait and wait.group(1):
+        h = re.search(r"(\d+)h", wait.group(1)); m = re.search(r"(\d+)m", wait.group(1))
+        minutes = (int(h.group(1)) * 60 if h else 0) + (int(m.group(1)) if m else 0) + 1
+        when = f" Try again in about {minutes} minute{'s' if minutes != 1 else ''}."
+    scope = "daily" if daily else "per-minute"
+    return (f"The AI service's {scope} usage limit has been reached, so this question couldn't be answered.{when} "
+            "Nothing was changed.")
+
+
 # ---------------------------------------------------------------------------
 # chat() — the one function every agent calls
 # ---------------------------------------------------------------------------
@@ -168,7 +191,12 @@ def chat(
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
 
-    response = client.chat.completions.create(**kwargs)
+    try:
+        response = client.chat.completions.create(**kwargs)
+    except Exception as e:
+        if type(e).__name__ == "RateLimitError" or getattr(e, "status_code", None) == 429:
+            raise LLMRateLimited(_rate_limit_message(e)) from None
+        raise
     content = response.choices[0].message.content or ""
 
     # If the reasoning model somehow returned empty, surface a readable error

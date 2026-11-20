@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useBackendHealth } from "../../hooks/useBackendHealth";
 import { getNavItem, type RouteId } from "../../navigation";
-import type { Connection } from "../../types";
+import type { AppUser, Connection } from "../../types";
 import { DatabaseSwitcher } from "../db/DatabaseSwitcher";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
@@ -23,10 +23,12 @@ interface Props {
   databases: Connection[];
   onSwitchDb: (id: string) => void;
   onManageDbs: () => void;
+  user: AppUser;
+  onLogOut: () => void;
   children: ReactNode;
 }
 
-export function AppShell({ route, onNavigate, onHome, dbId, db, databases, onSwitchDb, onManageDbs, children }: Props) {
+export function AppShell({ route, onNavigate, onHome, dbId, db, databases, onSwitchDb, onManageDbs, user, onLogOut, children }: Props) {
   const [navOpen, setNavOpen] = useState(false);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -61,6 +63,8 @@ export function AppShell({ route, onNavigate, onHome, dbId, db, databases, onSwi
     databases,
     onSwitchDb: (id: string) => { setNavOpen(false); onSwitchDb(id); },
     onManageDbs: () => { setNavOpen(false); onManageDbs(); },
+    user,
+    onLogOut,
   };
 
   return (
@@ -88,7 +92,7 @@ export function AppShell({ route, onNavigate, onHome, dbId, db, databases, onSwi
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
           title={label}
-          description={route === "actions" ? description : db ? `${description} · ${db.name}` : description}
+          description={route === "actions" || route === "users" ? description : db ? `${description} · ${db.name}` : description}
           slotRef={setSlot}
           switcher={
             <DatabaseSwitcher

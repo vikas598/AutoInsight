@@ -13,6 +13,8 @@ interface Props {
   assessment: Assessment;
   /** The database the change would be made on. */
   databaseName: string;
+  /** Admins approve; analysts can only withdraw (reject) their own proposals. */
+  canApprove: boolean;
   onDecide: (decision: Decision) => void;
   /** The decision currently being submitted, if any. */
   submitting: Decision | null;
@@ -27,7 +29,7 @@ const OPERATION_STYLE: Record<string, string> = {
   DELETE: "bg-danger-soft text-danger",
 };
 
-export function ApprovalCard({ assessment, databaseName, onDecide, submitting, disabled, error }: Props) {
+export function ApprovalCard({ assessment, databaseName, canApprove, onDecide, submitting, disabled, error }: Props) {
   const { operation, target_table, risk_score, risk_factors,
           preview_columns, preview_rows, affected_rows, sql } = assessment;
 
@@ -128,14 +130,20 @@ export function ApprovalCard({ assessment, databaseName, onDecide, submitting, d
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-sunken/60 px-4 py-3">
-        <p className="text-xs text-ink-muted">The database is unchanged until you approve.</p>
+        <p className="text-xs text-ink-muted">
+          {canApprove
+            ? "The database is unchanged until you approve."
+            : "An admin needs to approve this change. It waits in the Action Center; the database is unchanged until then."}
+        </p>
         <div className="flex gap-2">
           <Button icon={X} onClick={() => onDecide("rejected")} disabled={disabled} aria-busy={submitting === "rejected"}>
-            {submitting === "rejected" ? "Rejecting…" : "Reject"}
+            {submitting === "rejected" ? (canApprove ? "Rejecting…" : "Withdrawing…") : canApprove ? "Reject" : "Withdraw request"}
           </Button>
-          <Button variant="primary" icon={Check} onClick={() => onDecide("approved")} disabled={disabled} aria-busy={submitting === "approved"}>
-            {submitting === "approved" ? "Applying…" : "Approve & apply"}
-          </Button>
+          {canApprove && (
+            <Button variant="primary" icon={Check} onClick={() => onDecide("approved")} disabled={disabled} aria-busy={submitting === "approved"}>
+              {submitting === "approved" ? "Applying…" : "Approve & apply"}
+            </Button>
+          )}
         </div>
       </footer>
     </section>

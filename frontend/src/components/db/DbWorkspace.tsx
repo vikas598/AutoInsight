@@ -15,7 +15,9 @@ import type { ChangeResult } from "../../hooks/useConnections";
 import { useDataSettings } from "../../hooks/useDataSettings";
 import { useInsights, type AnalysisKind } from "../../hooks/useInsights";
 import { useOverview } from "../../hooks/useOverview";
+import { useProfile } from "../../hooks/useProfile";
 import { hasFeature } from "../../lib/connections";
+import { setMoneyFormat } from "../../lib/format";
 import type { RouteId } from "../../navigation";
 import { AnalystActions, AnalystPage } from "../../pages/AnalystPage";
 import { DataSettingsPage } from "../../pages/DataSettingsPage";
@@ -41,6 +43,8 @@ interface Props {
   listReady: boolean;
   active: boolean;
   route: RouteId;
+  /** Whether the logged-in user may approve changes (admins). */
+  canApprove: boolean;
   onNavigate: (route: RouteId) => void;
   onRegister: (connectionId: string, handle: AnalystHandle | null) => void;
   /** This database's pending approvals may have changed. */
@@ -66,6 +70,7 @@ export function DbWorkspace(props: Props) {
     active && ready && withOverview && route === "overview",
   );
   const dataSettings = useDataSettings(connectionId, active && ready && route === "data");
+  const profile = useProfile(connectionId, active && ready);
   const slot = useTopbarSlot();
 
   // Let App route Action Center decisions through this conversation
@@ -101,6 +106,11 @@ export function DbWorkspace(props: Props) {
 
   if (!active || route === "actions") return null;
 
+  // Charts and tables format money for the database on screen. Set during
+  // render, before the pages below render; only the active workspace gets here.
+  setMoneyFormat(profile ? profile.currency : connectionId === "dealership" ? "INR" : null,
+                 profile?.money_style ?? "indian");
+
   if (!listReady) {
     return <Centered icon={Hourglass} title="Loading databases…" />;
   }
@@ -114,13 +124,14 @@ export function DbWorkspace(props: Props) {
   }
   if (!ready) return <ConnectGate connection={connection} onConnect={props.onConnect} onManage={props.onManage} />;
 
-  const guide = analystGuide(connection.id, connection.name);
+  const guide = analystGuide(profile, connection.name);
 
   return (
     <div key={route} className="h-full animate-page-in">
       {route === "analyst" ? (
         <>
-          <AnalystPage session={analyst} guide={guide} dbName={connection.name} writesEnabled={connection.writes_enabled} />
+          <AnalystPage session={analyst} guide={guide} dbName={connection.name} writesEnabled={connection.writes_enabled}
+                       canApprove={props.canApprove} />
           {slot && createPortal(<AnalystActions session={analyst} />, slot)}
         </>
       ) : route === "overview" ? (

@@ -24,9 +24,11 @@ interface PageProps {
   /** Name of the database this conversation works on. */
   dbName: string;
   writesEnabled: boolean;
+  /** Whether the logged-in user may approve changes (admins). */
+  canApprove: boolean;
 }
 
-export function AnalystPage({ session, guide, dbName, writesEnabled }: PageProps) {
+export function AnalystPage({ session, guide, dbName, writesEnabled, canApprove }: PageProps) {
   const {
     messages, inFlight, busy, pendingApproval, approvalError,
     draft, setDraft, send, decide,
@@ -83,6 +85,7 @@ export function AnalystPage({ session, guide, dbName, writesEnabled }: PageProps
                       <ApprovalCard
                         assessment={pendingApproval.response.assessment}
                         databaseName={dbName}
+                        canApprove={canApprove}
                         onDecide={decide}
                         submitting={inFlight?.kind === "decision" ? inFlight.decision : null}
                         disabled={busy}

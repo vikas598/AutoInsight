@@ -20,17 +20,22 @@ interface Props {
   analystSessionIds: ReadonlySet<string>;
   /** Every known database, for names and the filter. */
   databases: Connection[];
+  /** Admins approve and see everyone's activity; analysts see their own. */
+  canApprove: boolean;
 }
 
-export function ActionCenterPage({ state, analystSessionIds, databases }: Props) {
+export function ActionCenterPage({ state, analystSessionIds, databases, canApprove }: Props) {
   const dbOf = (id: string) => databases.find((c) => c.id === id) ?? null;
   return (
     <PageContainer>
       <div className="space-y-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-2xl text-sm text-ink-secondary">
-            Review data changes proposed by the AI Analyst on any database before they run, and check what happened to past ones.
-            Every decision is executed on its own database by the server’s safety pipeline and written to the audit log.
+            {canApprove
+              ? <>Review data changes proposed by the AI Analyst on any database before they run, and check what happened to past ones.
+                  Every decision is executed on its own database by the server’s safety pipeline and written to the audit log.</>
+              : <>Follow the data changes you asked for: the ones waiting for an admin, and what happened to earlier ones.
+                  Only admins can approve changes.</>}
           </p>
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs text-ink-muted">
@@ -54,7 +59,7 @@ export function ActionCenterPage({ state, analystSessionIds, databases }: Props)
 
         {state.feedback && <FeedbackBanner feedback={state.feedback} onDismiss={state.dismissFeedback} />}
 
-        <PendingApprovals state={state} analystSessionIds={analystSessionIds} dbOf={dbOf} />
+        <PendingApprovals state={state} analystSessionIds={analystSessionIds} dbOf={dbOf} canApprove={canApprove} />
 
         <AuditLog state={state} dbOf={dbOf} />
       </div>

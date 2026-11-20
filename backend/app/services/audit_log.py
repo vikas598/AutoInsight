@@ -10,6 +10,8 @@ reconstruct what happened:
     - connection_id     which database the write was for (entries written
                         before this field existed belong to the dealership)
     - session_id        LangGraph thread id
+    - requested_by      email of the user whose request proposed the change
+                        (absent on entries from before accounts existed)
     - user_query        the raw NL question
     - sql               the generated SQL
     - operation         INSERT / UPDATE / DELETE
@@ -19,7 +21,7 @@ reconstruct what happened:
     - affected_rows     from the transactional preview
     - decision          auto_approved / approved / rejected / blocked / error
     - executed          true if a COMMIT was issued
-    - approved_by       user id, or None for auto-approvals
+    - approved_by       email of the admin who decided, or None for auto-approvals
     - error             string, or None
 
 The file is opened append-only. Reads use a separate iterator helper.
@@ -64,14 +66,20 @@ class AuditLogger:
         approved_by: str | None = None,
         error: str | None = None,
         connection_id: str | None = None,
+        requested_by: str | None = None,
     ) -> dict[str, Any]:
         """Write one audit record and return it (for inclusion in state)."""
+        from app.auth import current_user, session_owner
         from app.connections import current_connection_id
+
+        if requested_by is None:
+            requested_by = session_owner() or (current_user().email if current_user() else None)
 
         entry = {
             "timestamp":     datetime.now(timezone.utc).isoformat(),
             "connection_id": connection_id or current_connection_id(),
             "session_id":    session_id,
+            "requested_by":  requested_by,
             "user_query":    user_query,
             "sql":           sql,
             "operation":     operation,
@@ -88,8 +96,10 @@ class AuditLogger:
             f.write(json.dumps(entry, default=str) + "\n")
         return entry
 
-    def tail(self, n: int = 20, connection_id: str | None = None) -> list[dict[str, Any]]:
-        """Return the last `n` entries (newest first), optionally for one database."""
+    def tail(
+        self, n: int = 20, connection_id: str | None = None, requested_by: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return the last `n` entries (newest first), optionally for one database / requester."""
         if not self.path.exists():
             return []
         with self.path.open("r", encoding="utf-8") as f:
@@ -102,6 +112,8 @@ class AuditLogger:
                 continue
             entry.setdefault("connection_id", DEFAULT_CONNECTION_ID)
             if connection_id and entry["connection_id"] != connection_id:
+                continue
+            if requested_by and entry.get("requested_by") != requested_by:
                 continue
             out.append(entry)
             if len(out) >= n:

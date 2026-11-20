@@ -13,7 +13,7 @@
 // button working without any server config.
 
 import { useCallback, useEffect, useState } from "react";
-import { DEFAULT_ROUTE, HOME_ROUTE, isRouteId, type AppRoute, type RouteId } from "../navigation";
+import { DEFAULT_ROUTE, HOME_ROUTE, isAuthRoute, isRouteId, type AppRoute, type RouteId } from "../navigation";
 
 export interface Location {
   route: AppRoute;
@@ -30,6 +30,7 @@ function readHash(): Location {
     return { route: isRouteId(page) ? page : DEFAULT_ROUTE, dbId: parts[1] };
   }
   if (parts.length === 1 && isRouteId(parts[0])) return { route: parts[0], dbId: null };
+  if (parts.length === 1 && isAuthRoute(parts[0])) return { route: parts[0], dbId: null };
   return { route: HOME_ROUTE, dbId: null };
 }
 
@@ -50,7 +51,9 @@ export function useHashRoute(): [Location, (route: AppRoute, dbId?: string, repl
   const navigate = useCallback((next: AppRoute, dbId?: string, replace = false) => {
     const target = next === HOME_ROUTE
       ? "#/"
-      : hrefFor(next, dbId ?? readHash().dbId ?? "dealership");
+      : isAuthRoute(next)
+        ? `#/${next}`
+        : hrefFor(next, dbId ?? readHash().dbId ?? "dealership");
     if (replace) {
       window.history.replaceState(null, "", target);
       setLocation(readHash());

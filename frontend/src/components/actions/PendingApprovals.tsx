@@ -21,9 +21,11 @@ interface Props {
   analystSessionIds: ReadonlySet<string>;
   /** Look up a database by id (null if unknown). */
   dbOf: (id: string) => Connection | null;
+  /** Admins approve; analysts see their own proposals and may withdraw them. */
+  canApprove: boolean;
 }
 
-export function PendingApprovals({ state, analystSessionIds, dbOf }: Props) {
+export function PendingApprovals({ state, analystSessionIds, dbOf, canApprove }: Props) {
   const { pending, deciding } = state;
   const items = pending.status === "ready" ? pending.data : [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -42,7 +44,9 @@ export function PendingApprovals({ state, analystSessionIds, dbOf }: Props) {
         <div>
           <h2 id="pending-heading" className="text-base font-semibold text-ink">Awaiting approval</h2>
           <p className="text-xs text-ink-muted">
-            Changes the AI Analyst has prepared and paused for a decision. Nothing runs until it is approved.
+            {canApprove
+              ? "Changes the AI Analyst has prepared and paused for a decision, from every user. Nothing runs until it is approved."
+              : "Changes you asked for, waiting for an admin to approve them. You can withdraw a request until then."}
           </p>
         </div>
       </header>
@@ -84,7 +88,10 @@ export function PendingApprovals({ state, analystSessionIds, dbOf }: Props) {
                         {r.label} · {i.assessment.risk_score}
                       </span>
                     </span>
-                    <DbBadge connection={dbOf(i.connection_id)} fallback={i.connection_id} className="mt-1.5" />
+                    <span className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <DbBadge connection={dbOf(i.connection_id)} fallback={i.connection_name || i.connection_id} />
+                      {canApprove && i.requested_by && <span className="text-2xs text-ink-muted">by {i.requested_by}</span>}
+                    </span>
                     {i.user_query && <span className="mt-1 block truncate text-xs text-ink-secondary">“{i.user_query}”</span>}
                     <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-2xs text-ink-muted">
                       <span>Proposed {when(i.proposed_at)}</span>
@@ -107,6 +114,7 @@ export function PendingApprovals({ state, analystSessionIds, dbOf }: Props) {
                 item={selected}
                 fromAnalyst={analystSessionIds.has(selected.session_id)}
                 db={dbOf(selected.connection_id)}
+                canApprove={canApprove}
                 submitting={deciding?.sessionId === selected.session_id ? deciding.decision : null}
                 disabled={deciding !== null}
                 onDecide={(d) => state.decide(selected, d)}
@@ -122,14 +130,16 @@ export function PendingApprovals({ state, analystSessionIds, dbOf }: Props) {
 interface ReviewProps {
   item: PendingApproval;
   db: Connection | null;
+  canApprove: boolean;
   fromAnalyst: boolean;
   submitting: Decision | null;
   disabled: boolean;
   onDecide: (d: Decision) => void;
 }
 
-function ReviewPanel({ item, db, fromAnalyst, submitting, disabled, onDecide }: ReviewProps) {
+function ReviewPanel({ item, db, canApprove, fromAnalyst, submitting, disabled, onDecide }: ReviewProps) {
   const a = item.assessment;
+  const dbName = db?.name ?? (item.connection_name || item.connection_id);
   const [confirming, setConfirming] = useState(false);
   const [ack, setAck] = useState(false);
 
@@ -153,7 +163,10 @@ function ReviewPanel({ item, db, fromAnalyst, submitting, disabled, onDecide }: 
           </p>
         )}
         <dl className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-          <div><dt className="sr-only">Database</dt><dd><DbBadge connection={db} fallback={item.connection_id} size="md" /></dd></div>
+          <div><dt className="sr-only">Database</dt><dd><DbBadge connection={db} fallback={dbName} size="md" /></dd></div>
+          {item.requested_by && (
+            <div><dt className="inline text-ink-muted">Requested by </dt><dd className="inline text-ink">{item.requested_by}</dd></div>
+          )}
           <div><dt className="inline text-ink-muted">Proposed </dt><dd className="inline text-ink">{when(item.proposed_at)}</dd></div>
           <div>
             <dt className="inline text-ink-muted">Reference </dt>
@@ -165,7 +178,8 @@ function ReviewPanel({ item, db, fromAnalyst, submitting, disabled, onDecide }: 
 
       <ApprovalCard
         assessment={a}
-        databaseName={db?.name ?? item.connection_id}
+        databaseName={dbName}
+        canApprove={canApprove}
         onDecide={request}
         submitting={submitting}
         disabled={disabled}
@@ -187,7 +201,7 @@ function ReviewPanel({ item, db, fromAnalyst, submitting, disabled, onDecide }: 
         } : undefined}
       >
         <p>
-          This runs the statement against the <strong className="text-ink">{db?.name ?? item.connection_id}</strong> database
+          This runs the statement against the <strong className="text-ink">{dbName}</strong> database
           and changes {plural(a.affected_rows, "row")} in{" "}
           <code className="font-mono text-ink">{a.target_table}</code>. AutoInsight cannot undo it afterwards.
         </p>

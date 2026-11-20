@@ -82,6 +82,8 @@ def list_pending(graph) -> list[dict[str, Any]]:
             "session_id":  tid,
             # Sessions from before databases had ids belong to the dealership
             "connection_id": p["values"].get("connection_id") or DEFAULT_CONNECTION_ID,
+            "user_id":       p["values"].get("user_id"),
+            "requested_by":  p["values"].get("requested_by"),
             "proposed_at": p["snapshot"].created_at,
             "user_query":  p["values"].get("user_query", ""),
             "summary":     p["values"].get("response", ""),

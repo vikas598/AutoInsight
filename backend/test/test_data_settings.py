@@ -16,6 +16,7 @@ already have cached. Run from backend/:
 
 from __future__ import annotations
 
+import _api_client  # noqa: F401  (must come first: isolates the app store, logs in)
 import os
 import sys
 from pathlib import Path
@@ -35,7 +36,7 @@ from app.db import get_connection_manager
 
 BAR = "=" * 72
 failures: list[str] = []
-client = TestClient(app)
+client = _api_client.make_client()
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:

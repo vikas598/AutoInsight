@@ -163,6 +163,8 @@ export type AuditDecision = "auto_approved" | "approved" | "rejected" | "blocked
 
 export interface AuditEntry {
   timestamp: string;
+  /** Email of the user whose request proposed the change (absent on old entries). */
+  requested_by?: string | null;
   /** Which database the write was for. */
   connection_id: string;
   session_id: string;
@@ -188,6 +190,10 @@ export interface PendingApproval {
   session_id: string;
   /** The database the change would be made on. */
   connection_id: string;
+  /** Its name, even when it is another user's private database. */
+  connection_name?: string;
+  /** Email of the user who asked for the change. */
+  requested_by?: string | null;
   proposed_at: string | null;
   user_query: string;
   summary: string;
@@ -210,7 +216,11 @@ export interface SchemaColumn {
 }
 
 export interface SchemaTable {
+  /** "orders", or "schema.table" for tables outside the public schema. */
   name: string;
+  kind: "table" | "view";
+  /** True when row_count is the planner's estimate (very large tables). */
+  row_count_estimated?: boolean;
   description: string;
   /** Counted when the server first read the schema; may be stale. */
   row_count: number;
@@ -288,6 +298,47 @@ export interface Connection {
   connected: boolean;
   /** Only in GET /api/connections. */
   pending_approvals?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Accounts — /api/auth/* and /api/users (backend/app/auth.py)
+// ---------------------------------------------------------------------------
+
+export type Role = "admin" | "analyst";
+
+export interface AppUser {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  created_at: string;
+}
+
+export interface UserRow extends AppUser {
+  last_login_at: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Profile — GET /api/db/{id}/profile (backend/app/profiles.py)
+// ---------------------------------------------------------------------------
+
+export interface Profile {
+  connection_id: string;
+  /** builtin: hand-written · generated: by the LLM from the schema · generic: no LLM */
+  source: "builtin" | "generated" | "generic";
+  domain: string;
+  subject: string;
+  audience: string;
+  /** Finishes "What would you like to know about …?" */
+  about: string;
+  blurb: string;
+  /** ISO 4217 code, or null when unknown. */
+  currency: string | null;
+  money_style: "indian" | "western";
+  date_column: string | null;
+  date_range: { from: string; to: string; column: string; label: string } | null;
+  glossary: string[];
+  suggestions: { category: string; question: string }[];
 }
 
 export interface NewConnection {

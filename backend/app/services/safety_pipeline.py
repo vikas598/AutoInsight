@@ -47,6 +47,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import re
+
 import sqlglot
 import sqlglot.expressions as exp
 from sqlalchemy import text
@@ -54,7 +56,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.db import get_connection_manager
 from app.services.audit_log import get_audit_logger
-from app.services.schema_service import get_schema_service
+from app.services.schema_service import Schema, get_schema_service, quote_table, table_key
 from app.services.sql_executor import _serialize   # row serializer
 
 
@@ -69,17 +71,11 @@ RISK_THRESHOLD = int(__import__("os").environ.get("SAFETY_RISK_THRESHOLD", "30")
 # Max rows the preview SELECT returns before truncation (keeps UI responsive).
 PREVIEW_MAX_ROWS = 50
 
-# Per-table sensitivity weights (0-25). Everything else defaults to 10.
-TABLE_SENSITIVITY = {
-    "sales":         25,
-    "salespersons":  25,
-    "customers":     20,
-    "vehicles":      20,
-    "expenses":      15,
-    "services":      15,
-    "leads":         10,
-    "inventory_log": 10,
-}
+# Table sensitivity (0-25): from the database's profile when it rates the
+# table (the built-in demo databases do), otherwise worked out from the
+# schema by _derived_sensitivity().
+_MONEY_COLUMN = re.compile(r"(price|amount|cost|revenue|salary|fee|balance|total|payment|refund|wage|invoice)", re.I)
+_PERSONAL_COLUMN = re.compile(r"(e_?mail|phone|mobile|address|birth|dob|gender|ssn|aadhaar|passport)", re.I)
 
 # Operation-type weights (0-40)
 OP_WEIGHTS = {
@@ -169,6 +165,15 @@ class SafetyPipeline:
 
         # ---- Stage 2: Schema validate ----
         schema_svc = get_schema_service()
+        schema = schema_svc.get_schema()
+        target_info = schema.tables.get(target_table)
+        if target_info is not None and target_info.kind != "table":
+            return Assessment(
+                sql=sql, operation=operation, target_table=target_table,
+                risk_score=100, risk_factors={},
+                requires_approval=True, decision="blocked",
+                error=f"`{target_table}` is a view; only tables can be changed.",
+            )
         schema_ok, schema_errs = schema_svc.validate_references(sql)
         if not schema_ok:
             return Assessment(
@@ -187,6 +192,7 @@ class SafetyPipeline:
             target_table=target_table,
             parsed=parsed,
             affected_rows=affected,
+            schema=schema,
         )
         requires_approval = risk_score >= RISK_THRESHOLD
 
@@ -361,9 +367,15 @@ def _extract_target_table(parsed, operation: str) -> str | None:
     target = parsed.this
     if isinstance(target, exp.Schema):          # INSERT INTO t (cols) ...
         target = target.this
-    if isinstance(target, exp.Table) and target.name:
-        return target.name.lower()
-    return None
+    if not (isinstance(target, exp.Table) and target.name):
+        return None
+    # The schema's own key for the table (keeps its capitalisation), else lowercase
+    wanted = table_key((target.db or "").lower() or None, target.name.lower()).lower()
+    try:
+        tables = get_schema_service().get_schema().tables
+        return next((k for k in tables if k.lower() == wanted), wanted)
+    except Exception:
+        return wanted
 
 
 # ===========================================================================
@@ -375,6 +387,7 @@ def _score_risk(
     target_table: str,
     parsed,
     affected_rows: int,
+    schema: Schema | None = None,
 ) -> tuple[int, dict[str, int]]:
     """
     Return (score, factor_breakdown) where score is 0-100.
@@ -386,8 +399,9 @@ def _score_risk(
       * est_rows        15
     """
     f_op = OP_WEIGHTS.get(operation, 25)
-    f_tbl = TABLE_SENSITIVITY.get(target_table, 10)
-    f_where = _where_specificity(parsed, operation)
+    f_tbl = _table_sensitivity(schema, target_table)
+    table = schema.tables.get(target_table) if schema else None
+    f_where = _where_specificity(parsed, operation, table.primary_key if table else [])
     f_rows = _row_count_factor(affected_rows)
 
     score = f_op + f_tbl + f_where + f_rows
@@ -399,13 +413,54 @@ def _score_risk(
     }
 
 
-def _where_specificity(parsed, operation: str) -> int:
+def _table_sensitivity(schema: Schema | None, table: str) -> int:
+    """The profile's rating for the table, else one derived from the schema."""
+    try:
+        from app.profiles import get_profile
+        rated = get_profile().table_sensitivity.get(table)
+        if rated is not None:
+            return max(0, min(25, int(rated)))
+    except Exception:
+        pass
+    return _derived_sensitivity(schema, table)
+
+
+def _derived_sensitivity(schema: Schema | None, key: str) -> int:
+    """
+    10 for an ordinary table, more when changing it matters more:
+      +5 / +10  other tables depend on it (1-2 / 3+ foreign keys point at it)
+      +5        it holds money (price, amount, cost, ...)
+      +5        it holds personal details (email, phone, address, ...)
+    Capped at 25.
+    """
+    table = schema.tables.get(key) if schema else None
+    if table is None:
+        return 10
+    score = 10
+    refs = sum(
+        1 for other in schema.tables.values() if other.name != key
+        for fk in other.foreign_keys if fk.references_table == key
+    )
+    score += 10 if refs >= 3 else 5 if refs >= 1 else 0
+    if any(_MONEY_COLUMN.search(c.name) for c in table.columns):
+        score += 5
+    if any(_PERSONAL_COLUMN.search(c.name) for c in table.columns):
+        score += 5
+    return min(score, 25)
+
+
+_MAX_PINNED_IN = 10      # WHERE pk IN (...) with up to this many values still counts as targeted
+
+
+def _where_specificity(parsed, operation: str, primary_key: list[str] | None = None) -> int:
     """
     How targeted is the WHERE clause?
-      no WHERE                   → 20   (unbounded; worst)
-      WHERE present, no PK col   → 10   (generic predicate)
-      WHERE on primary key       →  0   (surgical)
-    INSERTs always get 0 (no WHERE applies).
+      no WHERE                                  -> 20   (unbounded; worst)
+      WHERE that doesn't pin the primary key    -> 10   (generic predicate)
+      every primary-key column = a literal      ->  0   (surgical)
+        (or IN a short list of literals, and no OR / NOT anywhere)
+    INSERTs always get 0 (no WHERE applies). A table without a primary key
+    can't be targeted surgically, so its best is 10.
     """
     if operation == "INSERT":
         return 0
@@ -414,18 +469,24 @@ def _where_specificity(parsed, operation: str) -> int:
     if where is None:
         return 20
 
-    # Walk the WHERE and see if any column is 'id' or ends in '_id' with "="
-    pk_touched = False
+    pk = {c.lower() for c in (primary_key or [])}
+    if not pk or where.find(exp.Or) is not None or where.find(exp.Not) is not None:
+        return 10
+
+    pinned: set[str] = set()
     for node in where.walk():
         n = node[0] if isinstance(node, tuple) else node
         if isinstance(n, exp.EQ):
-            col = n.find(exp.Column)
-            if col:
-                cname = col.name.lower()
-                if cname == "id" or cname.endswith("_id"):
-                    pk_touched = True
-                    break
-    return 0 if pk_touched else 10
+            sides = (n.this, n.expression)
+            col = next((x for x in sides if isinstance(x, exp.Column)), None)
+            lit = next((x for x in sides if isinstance(x, exp.Literal)), None)
+            if col is not None and lit is not None and col.name.lower() in pk:
+                pinned.add(col.name.lower())
+        elif isinstance(n, exp.In) and isinstance(n.this, exp.Column) and n.this.name.lower() in pk:
+            values = n.expressions
+            if values and len(values) <= _MAX_PINNED_IN and all(isinstance(v, exp.Literal) for v in values):
+                pinned.add(n.this.name.lower())
+    return 0 if pinned >= pk else 10
 
 
 def _row_count_factor(affected: int) -> int:
@@ -478,8 +539,10 @@ def _run_preview(
     # UPDATE / DELETE preview SELECT
     where = parsed.find(exp.Where)
     where_sql = f"WHERE {where.this.sql(dialect='postgres')}" if where else ""
-    preview_sql = f'{cte_prefix}SELECT * FROM "{target_table}" {where_sql} LIMIT {PREVIEW_MAX_ROWS}'
-    count_sql = f'{cte_prefix}SELECT COUNT(*) FROM "{target_table}" {where_sql}'
+    table_info = get_schema_service().get_schema().tables.get(target_table)
+    rel = quote_table(table_info, engine) if table_info else '"' + target_table.replace('"', '""') + '"'
+    preview_sql = f"{cte_prefix}SELECT * FROM {rel} {where_sql} LIMIT {PREVIEW_MAX_ROWS}"
+    count_sql = f"{cte_prefix}SELECT COUNT(*) FROM {rel} {where_sql}"
 
     cols: list[str] = []
     rows: list[list[Any]] = []

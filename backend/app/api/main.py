@@ -19,6 +19,7 @@ Per database ({id} = connection id, e.g. dealership, retail):
     GET  /api/db/{id}/schema                      — introspected schema
     GET  /api/db/{id}/schema/tables/{t}/preview   — first rows of one table (read-only)
     GET  /api/db/{id}/system/status               — non-secret system & config status
+    GET  /api/db/{id}/profile                     — what the AI Analyst knows about it (app/profiles.py)
     GET  /api/db/{id}/dashboard/overview?period=P — Overview aggregates (where available)
     POST /api/db/{id}/chat                        — send a query, get a response
 
@@ -30,6 +31,17 @@ Across databases:
     POST /api/report/{session_id}                 — build a PDF of a session
     GET  /api/download-report/{filename}          — download a built PDF
 
+Accounts (app/auth.py): every /api route except health, sign-up and login
+needs a logged-in user (session cookie). Changing requests must also send the
+header `X-AutoInsight: 1` — a page on another site can't add it without a CORS
+preflight, which this API refuses, so cookies can't be abused cross-site.
+    POST /api/auth/signup | /api/auth/login | /api/auth/logout,  GET /api/auth/me
+    GET  /api/users,  PATCH /api/users/{id}           — admins only
+Conversations and reports belong to the user who started them; databases
+added by URI to the user who added them. Admins approve changes and see
+every proposal and audit entry; analysts see their own and can withdraw
+(reject) their own proposals.
+
 Session continuity is via LangGraph's checkpointer — the session_id becomes
 the LangGraph thread_id, so multi-turn flows (query → approval → execute)
 keep their state server-side between HTTP calls. The checkpointer and the
@@ -39,16 +51,20 @@ so paused approvals and report history survive a restart.
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.auth import (
+    COOKIE_SECURE, SESSION_COOKIE, SESSION_DAYS, AuthError, User, as_user, current_user, get_auth_store,
+)
 from app.connections import (
     MAX_CONNECTED,
     ConnectionFailed,
@@ -61,6 +77,7 @@ from app.connections import (
     use_connection,
 )
 from app.graph import build_graph
+from app.profiles import get_profile
 from app.services.app_store import DEFAULT_CONNECTION_ID, get_checkpointer, get_session_history
 from app.services.approval_queue import list_pending, pending_state, session_lock, thread_exists
 from app.services.audit_log import get_audit_logger
@@ -94,6 +111,49 @@ app.add_middleware(
 
 
 # ---------------------------------------------------------------------------
+# Authentication — every API route needs a logged-in user, except these
+# ---------------------------------------------------------------------------
+_PUBLIC = {"/api/health", "/api/auth/signup", "/api/auth/login", "/api/auth/logout"}
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+@app.middleware("http")
+async def authenticate(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or request.method == "OPTIONS":
+        return await call_next(request)
+    # CSRF guard: changing requests must carry a header a cross-site form can't send
+    if request.method not in _SAFE_METHODS and request.headers.get("x-autoinsight") != "1":
+        return JSONResponse({"detail": "Missing request header."}, status_code=403)
+    user = get_auth_store().user_for_token(request.cookies.get(SESSION_COOKIE))
+    if user is None and path not in _PUBLIC:
+        return JSONResponse({"detail": "Log in to continue."}, status_code=401)
+    with as_user(user):
+        return await call_next(request)
+
+
+def _me() -> User:
+    user = current_user()
+    if user is None:                       # the middleware guarantees one; belt and braces
+        raise HTTPException(status_code=401, detail="Log in to continue.")
+    return user
+
+
+def _require_admin() -> User:
+    user = _me()
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only an admin can do this.")
+    return user
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,
+        samesite="lax", secure=COOKIE_SECURE, path="/",
+    )
+
+
+# ---------------------------------------------------------------------------
 # Shared state — graph singleton backed by the persistent app store
 # ---------------------------------------------------------------------------
 graph = build_graph(checkpointer=get_checkpointer())
@@ -109,7 +169,23 @@ class ChatRequest(BaseModel):
 
 class ApprovalRequest(BaseModel):
     decision: str = Field(..., description="'approved' or 'rejected'")
-    approved_by: Optional[str] = Field("user", description="User identifier for the audit log.")
+    # Ignored: the decider recorded in the audit log is the logged-in user
+    approved_by: Optional[str] = Field(None, description="Deprecated; the logged-in user is recorded.")
+
+
+class SignUpRequest(BaseModel):
+    name: str = Field(..., max_length=80)
+    email: str = Field(..., max_length=320)
+    password: str = Field(..., max_length=256)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., max_length=320)
+    password: str = Field(..., max_length=256)
+
+
+class RoleRequest(BaseModel):
+    role: str = Field(..., description="'admin' or 'analyst'")
 
 
 class ChatResponse(BaseModel):
@@ -136,6 +212,8 @@ class AddConnectionRequest(BaseModel):
 class PendingApproval(BaseModel):
     session_id: str
     connection_id: str
+    connection_name: str = ""                # named even when it's another user's private database
+    requested_by: Optional[str] = None
     proposed_at: Optional[str] = None
     user_query: str = ""
     summary: str = ""
@@ -165,7 +243,7 @@ def _problem(e: ConnectionProblem) -> HTTPException:
 def _connected(connection_id: str) -> ConnectionInfo:
     """The database a data route names. It must be connected."""
     try:
-        info = get_registry().get(connection_id)
+        info = get_registry().get(connection_id, _me().id)
     except ConnectionProblem as e:
         raise _problem(e)
     if not info.connected:
@@ -184,14 +262,77 @@ def health() -> dict:
     return {"status": "ok", "service": "autoinsight"}
 
 
+# ---------------------------------------------------------------------------
+# Routes — accounts
+# ---------------------------------------------------------------------------
+def _auth_error(e: AuthError) -> HTTPException:
+    return HTTPException(status_code=e.status, detail=str(e))
+
+
+@app.post("/api/auth/signup", status_code=201)
+def api_signup(req: SignUpRequest, response: Response) -> dict:
+    """Create an account and log in. The first account becomes the admin."""
+    store = get_auth_store()
+    try:
+        user = store.sign_up(req.name, req.email, req.password)
+    except AuthError as e:
+        raise _auth_error(e)
+    try:                                             # start with the original database connected
+        get_registry().connect(DEFAULT_CONNECTION_ID, user.id)
+    except ConnectionProblem:
+        pass
+    _set_session_cookie(response, store.create_session(user))
+    return {"user": user.public()}
+
+
+@app.post("/api/auth/login")
+def api_login(req: LoginRequest, request: Request, response: Response) -> dict:
+    store = get_auth_store()
+    client = request.client.host if request.client else ""
+    try:
+        user = store.authenticate(req.email, req.password, client=client)
+    except AuthError as e:
+        raise _auth_error(e)
+    _set_session_cookie(response, store.create_session(user))
+    return {"user": user.public()}
+
+
+@app.post("/api/auth/logout")
+def api_logout(request: Request, response: Response) -> dict:
+    get_auth_store().end_session(request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def api_me() -> dict:
+    return {"user": _me().public()}
+
+
+@app.get("/api/users")
+def api_users() -> dict:
+    _require_admin()
+    return {"users": get_auth_store().list_users()}
+
+
+@app.patch("/api/users/{user_id}")
+def api_set_role(user_id: int, req: RoleRequest) -> dict:
+    admin = _require_admin()
+    try:
+        return {"user": get_auth_store().set_role(user_id, req.role, admin).public()}
+    except AuthError as e:
+        raise _auth_error(e)
+
+
 @app.get("/api/connections")
 def api_connections() -> dict:
     """Every known database (built-in and custom) with its pending-approval count."""
+    me = _me()
     pending: dict[str, int] = {}
-    for item in list_pending(graph):
+    for item in _visible_pending(me):
         pending[item["connection_id"]] = pending.get(item["connection_id"], 0) + 1
     try:
-        conns = get_registry().list()
+        conns = get_registry().list(me.id)
     except ConnectionProblem as e:
         raise _problem(e)
     return {
@@ -204,7 +345,7 @@ def api_connections() -> dict:
 def api_add_connection(req: AddConnectionRequest) -> dict:
     """Add a database by URI. It is tested first; the URI is stored encrypted and never returned."""
     try:
-        return get_registry().add_custom(req.name, req.uri, req.write_uri, req.allow_writes).public()
+        return get_registry().add_custom(req.name, req.uri, req.write_uri, req.allow_writes, user_id=_me().id).public()
     except ConnectionProblem as e:
         # A failed test here is a problem with what was entered, not a server fault
         raise HTTPException(status_code=409 if isinstance(e, ConnectionLimitReached) else 400, detail=str(e))
@@ -213,7 +354,7 @@ def api_add_connection(req: AddConnectionRequest) -> dict:
 @app.post("/api/connections/{connection_id}/connect")
 def api_connect(connection_id: str) -> dict:
     try:
-        return get_registry().connect(connection_id).public()
+        return get_registry().connect(connection_id, _me().id).public()
     except ConnectionProblem as e:
         raise _problem(e)
 
@@ -221,7 +362,7 @@ def api_connect(connection_id: str) -> dict:
 @app.post("/api/connections/{connection_id}/disconnect")
 def api_disconnect(connection_id: str) -> dict:
     try:
-        return get_registry().disconnect(connection_id).public()
+        return get_registry().disconnect(connection_id, _me().id).public()
     except ConnectionProblem as e:
         raise _problem(e)
 
@@ -229,7 +370,7 @@ def api_disconnect(connection_id: str) -> dict:
 @app.delete("/api/connections/{connection_id}", status_code=204)
 def api_remove_connection(connection_id: str) -> None:
     try:
-        get_registry().remove_custom(connection_id)
+        get_registry().remove_custom(connection_id, _me().id)
     except ConnectionProblem as e:
         raise _problem(e)
 
@@ -253,8 +394,10 @@ def api_schema(connection_id: str) -> dict:
         "tables": [
             {
                 "name":        t.name,
+                "kind":        t.kind,
                 "description": t.description,
                 "row_count":   t.row_count,
+                "row_count_estimated": t.row_count_estimated,
                 "columns": [
                     {
                         "name":          c.name,
@@ -304,6 +447,21 @@ def api_system_status(connection_id: str) -> dict:
     return status
 
 
+@app.get("/api/db/{connection_id}/profile")
+def api_profile(connection_id: str) -> dict:
+    """
+    The database's profile: subject, currency, period covered, business
+    terms and suggested questions. Built-in databases have a hand-written
+    one; others get one generated from their schema (cached).
+    """
+    _connected(connection_id)
+    with use_connection(connection_id):
+        try:
+            return get_profile().public()
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="The database is unavailable.")
+
+
 @app.get("/api/db/{connection_id}/dashboard/overview")
 def api_dashboard_overview(
     connection_id: str,
@@ -334,11 +492,15 @@ def api_dashboard_overview(
 def api_chat(connection_id: str, req: ChatRequest) -> ChatResponse:
     """Send a user query to the agent pipeline, against one database."""
     _connected(connection_id)
+    me = _me()
     session_id = req.session_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": session_id}}
 
     if req.session_id:
         existing = graph.get_state(config).values or {}
+        # Someone else's conversation looks exactly like one that doesn't exist
+        if existing and not _owns(me, existing):
+            raise HTTPException(status_code=404, detail="No conversation with this session id exists.")
         # A session belongs to the database it started on
         owner = existing.get("connection_id") or (DEFAULT_CONNECTION_ID if existing else None)
         if owner and owner != connection_id:
@@ -353,7 +515,10 @@ def api_chat(connection_id: str, req: ChatRequest) -> ChatResponse:
                 detail="A change in this conversation is awaiting approval. Approve or reject it first.",
             )
 
-    state = new_state(user_query=req.user_query, session_id=session_id, connection_id=connection_id)
+    state = new_state(
+        user_query=req.user_query, session_id=session_id, connection_id=connection_id,
+        user_id=me.id, requested_by=me.email,
+    )
 
     with use_connection(connection_id):
         try:
@@ -372,8 +537,12 @@ def api_audit(
     limit: int = 20,
     connection_id: Optional[str] = Query(None, max_length=64, description="Only this database's entries."),
 ) -> dict:
-    """Return the most recent write-path audit entries, newest first."""
-    entries = get_audit_logger().tail(min(max(1, limit), 200), connection_id=connection_id)
+    """Recent write-path audit entries, newest first. Analysts see the ones they requested."""
+    me = _me()
+    entries = get_audit_logger().tail(
+        min(max(1, limit), 200), connection_id=connection_id,
+        requested_by=None if me.is_admin else me.email,
+    )
     return {"entries": entries, "count": len(entries)}
 
 
@@ -389,7 +558,7 @@ def api_approve(session_id: str, req: ApprovalRequest) -> ChatResponse:
             status_code=400,
             detail="decision must be 'approved' or 'rejected'",
         )
-
+    me = _me()
     config = {"configurable": {"thread_id": session_id}}
 
     # Only resume a thread that is actually paused for approval, and only
@@ -399,8 +568,14 @@ def api_approve(session_id: str, req: ApprovalRequest) -> ChatResponse:
     # Analyst and the Action Center) for the same session.
     with session_lock(session_id):
         paused = pending_state(graph, session_id)
+        if paused is not None and not me.is_admin:
+            # Analysts may withdraw (reject) their own proposals; only admins approve
+            if not _owns(me, paused["values"]):
+                raise HTTPException(status_code=404, detail="No conversation with this session id exists.")
+            if req.decision == "approved":
+                raise HTTPException(status_code=403, detail="Only an admin can approve data changes.")
         if paused is None:
-            if not thread_exists(graph, session_id):
+            if not thread_exists(graph, session_id) or not (me.is_admin or _owns(me, graph.get_state(config).values or {})):
                 raise HTTPException(status_code=404, detail="No conversation with this session id exists.")
             raise HTTPException(
                 status_code=409,
@@ -413,7 +588,7 @@ def api_approve(session_id: str, req: ApprovalRequest) -> ChatResponse:
         try:
             graph.update_state(
                 config,
-                {"approval_status": req.decision, "approved_by": req.approved_by},
+                {"approval_status": req.decision, "approved_by": me.email},
                 as_node="supervisor",
             )
         except Exception as e:
@@ -439,7 +614,7 @@ def api_pending_approvals(
     Each item names the database it would change.
     """
     items = [
-        PendingApproval(**i) for i in list_pending(graph)
+        PendingApproval(**i) for i in _visible_pending(_me())
         if connection_id is None or i["connection_id"] == connection_id
     ]
     return PendingApprovalsResponse(pending=items, count=len(items))
@@ -448,9 +623,11 @@ def api_pending_approvals(
 @app.post("/api/report/{session_id}")
 def api_report(session_id: str) -> dict:
     """Build a PDF of the session so far, titled with its database."""
+    me = _me()
     history = get_session_history()
     entries = history.get(session_id)
-    if not entries:
+    values = graph.get_state({"configurable": {"thread_id": session_id}}).values or {}
+    if not entries or not (_owns(me, values) or (me.is_admin and not values.get("user_id"))):
         raise HTTPException(status_code=404, detail="No history for this session")
 
     connection_id = history.connection_of(session_id) or DEFAULT_CONNECTION_ID
@@ -460,7 +637,8 @@ def api_report(session_id: str) -> dict:
         db_name = connection_id
 
     viz = get_visualization_service()
-    filename = f"report-{session_id[:8]}.pdf"
+    # Random suffix: reports are only reachable by the link given to their owner
+    filename = f"report-{session_id[:8]}-{secrets.token_hex(6)}.pdf"
     path = viz.build_pdf_report(
         entries, Path("reports") / filename, title=f"AutoInsight — Session Report ({db_name})",
     )
@@ -486,6 +664,29 @@ def api_download_report(filename: str):
         media_type="application/pdf",
         filename=filename,
     )
+
+
+# ---------------------------------------------------------------------------
+# Ownership helpers
+# ---------------------------------------------------------------------------
+def _owns(user: User, values: dict) -> bool:
+    """Whether a chat session (its graph state) belongs to `user`."""
+    return values.get("user_id") == user.id
+
+
+def _visible_pending(user: User) -> list[dict]:
+    """Admins see every proposal; analysts their own. Each named with its database."""
+    registry = get_registry()
+    out = []
+    for item in list_pending(graph):
+        if not user.is_admin and item.get("user_id") != user.id:
+            continue
+        try:
+            item["connection_name"] = registry.get(item["connection_id"]).name
+        except ConnectionProblem:
+            item["connection_name"] = item["connection_id"]
+        out.append(item)
+    return out
 
 
 # ---------------------------------------------------------------------------

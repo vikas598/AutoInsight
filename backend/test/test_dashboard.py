@@ -12,6 +12,7 @@ Run from backend/:
 
 from __future__ import annotations
 
+import _api_client  # noqa: F401  (must come first: isolates the app store, logs in)
 import sys
 from pathlib import Path
 
@@ -128,7 +129,7 @@ def main() -> int:
         check("unknown period rejected", True, str(e))
 
     from app.api.main import app
-    client = TestClient(app)
+    client = _api_client.make_client()
     r = client.get("/api/db/dealership/dashboard/overview")
     check("GET /api/db/dealership/dashboard/overview -> 200", r.status_code == 200)
     r = client.get("/api/db/dealership/dashboard/overview", params={"period": "2019"})

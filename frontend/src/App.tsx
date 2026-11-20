@@ -1,31 +1,112 @@
-// App — wires routing, the shell, the databases and the pages together.
+// App — wires accounts, routing, the shell, the databases and the pages.
 //
-// Several databases can be open at once. Each database opened in this tab
-// gets a DbWorkspace that stays mounted (hidden when not shown), so its
-// conversation and results survive switching. The Action Center is the one
-// page that spans every database.
+// * The homepage is public. Every app page needs a logged-in user: until then
+//   the login / sign-up page is shown, and afterwards the app continues to
+//   the page that was asked for. Logging out reloads the page so nothing of
+//   that user's work stays in memory.
+// * Several databases can be open at once. Each database opened in this tab
+//   gets a DbWorkspace that stays mounted (hidden when not shown), so its
+//   conversation and results survive switching. The Action Center and the
+//   Users page span every database.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DbWorkspace, type AnalystHandle } from "./components/db/DbWorkspace";
 import { ManageDatabasesDialog } from "./components/db/ManageDatabasesDialog";
 import { AppShell } from "./components/layout/AppShell";
 import { useActionCenter } from "./hooks/useActionCenter";
+import { useAuth, type Auth } from "./hooks/useAuth";
 import { useConnections } from "./hooks/useConnections";
-import { useHashRoute } from "./hooks/useHashRoute";
+import { useHashRoute, type Location } from "./hooks/useHashRoute";
 import type { AnalysisKind } from "./hooks/useInsights";
 import { readLastDb, writeLastDb } from "./lib/connections";
-import { HOME_ROUTE, type RouteId } from "./navigation";
+import { HOME_ROUTE, isAuthRoute, type AppRoute, type RouteId } from "./navigation";
 import { ActionCenterPage } from "./pages/ActionCenterPage";
+import { AuthPage } from "./pages/AuthPage";
 import { HomePage } from "./pages/HomePage";
-import type { Decision } from "./types";
+import { UsersPage } from "./pages/UsersPage";
+import type { AppUser, Decision } from "./types";
 
 const FALLBACK_DB = "dealership";
+const AFTER_LOGIN_KEY = "autoinsight:after-login";
 
 export default function App() {
-  const [{ route, dbId: urlDb }, navigate] = useHashRoute();
+  const [location, navigate] = useHashRoute();
+  const auth = useAuth();
+  const [analysisRequest, setAnalysisRequest] = useState<AnalysisKind | null>(null);
+  const { route } = location;
+
+  // Remember which app page was asked for while logged out
+  useEffect(() => {
+    if (auth.state.status === "anonymous" && !isAuthRoute(route) && route !== HOME_ROUTE) {
+      try { sessionStorage.setItem(AFTER_LOGIN_KEY, window.location.hash); } catch { /* ignore */ }
+    }
+  }, [auth.state.status, route]);
+
+  // Logged in on an account page: continue to where they were going
+  useEffect(() => {
+    if (auth.state.status === "signed-in" && isAuthRoute(route)) {
+      let next: string | null = null;
+      try { next = sessionStorage.getItem(AFTER_LOGIN_KEY); sessionStorage.removeItem(AFTER_LOGIN_KEY); } catch { /* ignore */ }
+      if (next) window.location.hash = next;
+      else navigate("analyst", readLastDb() ?? FALLBACK_DB, true);
+    }
+  }, [auth.state.status, route, navigate]);
+
+  if (route === HOME_ROUTE) {
+    return (
+      <HomePage
+        onOpen={(next) => navigate(next, readLastDb() ?? FALLBACK_DB)}
+        onOpenAnalysis={(kind) => { setAnalysisRequest(kind); navigate("insights", FALLBACK_DB); }}
+      />
+    );
+  }
+
+  if (auth.state.status === "loading") {
+    return <div className="flex min-h-dvh items-center justify-center bg-canvas text-sm text-ink-muted" role="status">Loading…</div>;
+  }
+
+  if (auth.state.status === "anonymous") {
+    return (
+      <AuthPage
+        mode={route === "signup" ? "signup" : "login"}
+        auth={auth}
+        notice={auth.state.message}
+        onSwitch={(mode) => navigate(mode, undefined, isAuthRoute(route))}
+        onHome={() => navigate(HOME_ROUTE)}
+      />
+    );
+  }
+
+  if (isAuthRoute(route)) return null;              // redirecting (effect above)
+
+  return (
+    <MainApp
+      user={auth.state.user}
+      auth={auth}
+      location={location}
+      navigate={navigate}
+      analysisRequest={analysisRequest}
+      clearAnalysis={() => setAnalysisRequest(null)}
+    />
+  );
+}
+
+interface MainProps {
+  user: AppUser;
+  auth: Auth;
+  location: Location;
+  navigate: (route: AppRoute, dbId?: string, replace?: boolean) => void;
+  analysisRequest: AnalysisKind | null;
+  clearAnalysis: () => void;
+}
+
+/** The logged-in application. Its hooks only run once someone is logged in. */
+function MainApp({ user, auth, location, navigate, analysisRequest, clearAnalysis }: MainProps) {
+  const { route: anyRoute, dbId: urlDb } = location;
+  const route = anyRoute as RouteId;
+  const isAdmin = user.role === "admin";
   const connections = useConnections();
   const [manageOpen, setManageOpen] = useState(false);
-  const [analysisRequest, setAnalysisRequest] = useState<AnalysisKind | null>(null);
 
   /** The database to open when the URL doesn't name one. */
   const defaultDb = useCallback(() => {
@@ -34,10 +115,11 @@ export default function App() {
     return connections.connected[0]?.id ?? last ?? FALLBACK_DB;
   }, [connections]);
 
-  // Older links (#/analyst) and the homepage buttons: add a database
+  // Older links (#/analyst): add a database. Non-admins can't open Users.
   useEffect(() => {
-    if (route !== HOME_ROUTE && !urlDb) navigate(route, defaultDb(), true);
-  }, [route, urlDb, navigate, defaultDb]);
+    if (!urlDb) navigate(route, defaultDb(), true);
+    else if (route === "users" && !isAdmin) navigate("analyst", urlDb, true);
+  }, [route, urlDb, navigate, defaultDb, isAdmin]);
 
   const dbId = urlDb ?? FALLBACK_DB;
   useEffect(() => { if (urlDb) writeLastDb(urlDb); }, [urlDb]);
@@ -86,20 +168,11 @@ export default function App() {
   });
 
   const goTo = useCallback((next: RouteId) => navigate(next, dbId), [navigate, dbId]);
-  const switchDb = useCallback((id: string) => navigate(route === HOME_ROUTE ? "analyst" : route, id), [navigate, route]);
+  const switchDb = useCallback((id: string) => navigate(route, id), [navigate, route]);
   const goHome = useCallback(() => navigate(HOME_ROUTE), [navigate]);
-  const clearAnalysis = useCallback(() => setAnalysisRequest(null), []);
-
-  if (route === HOME_ROUTE) {
-    return (
-      <HomePage
-        onOpen={(next) => navigate(next, defaultDb())}
-        onOpenAnalysis={(kind) => { setAnalysisRequest(kind); navigate("insights", FALLBACK_DB); }}
-      />
-    );
-  }
 
   const listReady = connections.list.status === "ready";
+  const globalPage = route === "actions" || route === "users";
 
   return (
     <>
@@ -112,6 +185,8 @@ export default function App() {
         databases={connections.connected}
         onSwitchDb={switchDb}
         onManageDbs={() => setManageOpen(true)}
+        user={user}
+        onLogOut={auth.logOut}
       >
         {open.map((id) => (
           <DbWorkspace
@@ -119,8 +194,9 @@ export default function App() {
             connectionId={id}
             connection={connections.byId(id)}
             listReady={listReady}
-            active={id === dbId}
+            active={id === dbId && !globalPage}
             route={route}
+            canApprove={isAdmin}
             onNavigate={goTo}
             onRegister={register}
             onPendingChange={connections.refresh}
@@ -132,8 +208,11 @@ export default function App() {
         ))}
         {route === "actions" && (
           <div className="h-full animate-page-in">
-            <ActionCenterPage state={actions} analystSessionIds={analystSessionIds} databases={connections.all} />
+            <ActionCenterPage state={actions} analystSessionIds={analystSessionIds} databases={connections.all} canApprove={isAdmin} />
           </div>
+        )}
+        {route === "users" && isAdmin && (
+          <div className="h-full animate-page-in"><UsersPage me={user} /></div>
         )}
       </AppShell>
 

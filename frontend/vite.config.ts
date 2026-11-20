@@ -7,7 +7,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://localhost:8000",
+        // AUTOINSIGHT_API points the dev server at another backend (e.g. an isolated test instance)
+        target: process.env.AUTOINSIGHT_API ?? "http://localhost:8000",
         changeOrigin: true,
       },
     },

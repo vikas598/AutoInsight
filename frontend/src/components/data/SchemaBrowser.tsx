@@ -126,8 +126,16 @@ function TableDetails({ table, schema, state, onSelect }: {
           </div>
           <dl className="flex gap-6 text-right">
             <div>
-              <dt className="text-2xs text-ink-muted">{liveCount !== null ? "Rows (live count)" : "Rows (when schema was read)"}</dt>
-              <dd className="text-lg font-semibold tabular-nums text-ink">{formatValue(liveCount ?? table.row_count, "count")}</dd>
+              <dt className="text-2xs text-ink-muted">
+                {liveCount !== null ? "Rows (live count)"
+                  : table.kind === "view" ? "Rows"
+                  : table.row_count_estimated ? "Rows (estimated)" : "Rows (when schema was read)"}
+              </dt>
+              <dd className="text-lg font-semibold tabular-nums text-ink">
+                {liveCount === null && table.kind === "view"
+                  ? <span className="text-sm font-medium text-ink-muted">View — load a sample</span>
+                  : `${table.row_count_estimated && liveCount === null ? "~" : ""}${formatValue(liveCount ?? table.row_count, "count")}`}
+              </dd>
             </div>
             <div>
               <dt className="text-2xs text-ink-muted">Columns</dt>

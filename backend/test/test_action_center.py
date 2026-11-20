@@ -24,6 +24,7 @@ Requires a configured LLM and the database. Run from backend/:
 
 from __future__ import annotations
 
+import _api_client  # noqa: F401  (must come first: isolates the app store, logs in)
 import re
 import sys
 import threading
@@ -44,7 +45,7 @@ from app.services.audit_log import get_audit_logger
 
 BAR = "=" * 72
 failures: list[str] = []
-client = TestClient(app)
+client = _api_client.make_client()
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:

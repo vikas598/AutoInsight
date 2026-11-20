@@ -12,6 +12,12 @@ and the open SQLAlchemy engines for each.
     written to logs. Reads run in read-only transactions; writes are only
     possible with a separate write URI or an explicit opt-in.
 
+Users: built-in databases are visible to everyone; a database added by URI
+is visible only to the user who added it. Each user has their own list of
+connected databases (table `user_connections`). Methods take an optional
+`user_id`; without one (scripts, tests, and code below the API layer, which
+must reach a session's database whoever is looking) nothing is filtered.
+
 There is no global "active database". Every request names its connection,
 and code below the API layer reads it from a context variable:
 
@@ -71,24 +77,6 @@ def use_connection(connection_id: str) -> Iterator[None]:
         _current.reset(token)
 
 
-def for_current_database(prompt: str) -> str:
-    """
-    Fit a prompt written for the dealership to the current database. A
-    stop-gap until each database gets its own profile (Phase 3).
-    """
-    try:
-        info = get_registry().get(current_connection_id())
-    except Exception:
-        return prompt
-    if info.id == DEFAULT_CONNECTION_ID:
-        return prompt
-    return (prompt
-            .replace("an automobile dealership", info.subject)
-            .replace("automobile dealership schema", f"database schema from {info.subject}")
-            .replace("the dealership data domain", "this database's subject")
-            .replace("a dealership manager", "a manager"))
-
-
 # ---------------------------------------------------------------------------
 # Errors (the API maps these to HTTP statuses)
 # ---------------------------------------------------------------------------
@@ -121,7 +109,7 @@ class ConnectionInfo:
     name: str
     kind: str                          # "builtin" | "custom"
     domain: str
-    subject: str                       # "an automobile dealership", used in prompts
+    subject: str                       # "an automobile dealership" (prompts use the profile's)
     description: str
     color: str
     features: list[str] = field(default_factory=list)
@@ -218,6 +206,17 @@ class ConnectionRegistry:
                     created_at    TEXT NOT NULL
                 )
             """)
+            # Per-user connected lists, and owners of databases added by URI
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS user_connections (
+                    user_id       INTEGER NOT NULL,
+                    connection_id TEXT NOT NULL,
+                    PRIMARY KEY (user_id, connection_id)
+                )
+            """)
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(connections)")}
+            if "owner_id" not in cols:
+                self._conn.execute("ALTER TABLE connections ADD COLUMN owner_id INTEGER")
             # First run: the original dealership database starts connected
             if not self._conn.execute("SELECT 1 FROM connections LIMIT 1").fetchone():
                 self._conn.execute(
@@ -246,9 +245,22 @@ class ConnectionRegistry:
 
     def _rows(self) -> dict[str, tuple]:
         rows = self._conn.execute(
-            "SELECT id, kind, name, read_url, write_url, allow_writes, connected FROM connections"
+            "SELECT id, kind, name, read_url, write_url, allow_writes, connected, owner_id FROM connections"
         ).fetchall()
         return {r[0]: r for r in rows}
+
+    def _connected_ids(self, user_id: int | None) -> set[str]:
+        if user_id is None:
+            return {r[0] for r in self._conn.execute("SELECT id FROM connections WHERE connected = 1")}
+        return {r[0] for r in self._conn.execute(
+            "SELECT connection_id FROM user_connections WHERE user_id = ?", (user_id,))}
+
+    def _in_use(self, cid: str) -> bool:
+        """Connected by anyone (any user, or the user-less legacy flag)."""
+        return bool(
+            self._conn.execute("SELECT 1 FROM user_connections WHERE connection_id = ? LIMIT 1", (cid,)).fetchone()
+            or self._conn.execute("SELECT 1 FROM connections WHERE id = ? AND connected = 1", (cid,)).fetchone()
+        )
 
     def _decrypt(self, blob: bytes | None) -> str | None:
         if blob is None:
@@ -261,14 +273,18 @@ class ConnectionRegistry:
                 "Remove it and add it again."
             )
 
-    def _entries(self) -> dict[str, _Entry]:
+    def _entries(self, user_id: int | None = None) -> dict[str, _Entry]:
+        """Every connection `user_id` may see, with `connected` for that user."""
         entries = self._builtins()
         rows = self._rows()
+        connected_ids = self._connected_ids(user_id)
         for cid, entry in entries.items():
-            entry.info.connected = bool(rows.get(cid, (None,) * 7)[6])
-        for cid, (_, kind, name, r_url, w_url, allow_writes, connected) in rows.items():
+            entry.info.connected = cid in connected_ids
+        for cid, (_, kind, name, r_url, w_url, allow_writes, _flag, owner_id) in rows.items():
             if kind != "custom":
                 continue
+            if user_id is not None and owner_id != user_id:
+                continue                                  # someone else's private database
             try:
                 read_url = make_url(self._decrypt(r_url))
                 write_raw = self._decrypt(w_url)
@@ -281,13 +297,13 @@ class ConnectionRegistry:
                 description="Connected by URI.", color="slate",
                 database=read_url.database if read_url else "",
                 server=_server(read_url) if read_url else "",
-                writes_enabled=write_url is not None, connected=bool(connected),
+                writes_enabled=write_url is not None, connected=cid in connected_ids,
             )
             entries[cid] = _Entry(info, read_url, write_url)       # type: ignore[arg-type]
         return entries
 
-    def _entry(self, cid: str) -> _Entry:
-        entry = self._entries().get(cid)
+    def _entry(self, cid: str, user_id: int | None = None) -> _Entry:
+        entry = self._entries(user_id).get(cid)
         if entry is None:
             raise UnknownConnection(f"There is no database called '{cid}'.")
         if entry.read_url is None:
@@ -295,47 +311,58 @@ class ConnectionRegistry:
         return entry
 
     # ---- queries -----------------------------------------------------------
-    def list(self) -> list[ConnectionInfo]:
+    def list(self, user_id: int | None = None) -> list[ConnectionInfo]:
         with self._lock:
-            return [e.info for e in self._entries().values()]
+            return [e.info for e in self._entries(user_id).values()]
 
-    def get(self, cid: str) -> ConnectionInfo:
+    def get(self, cid: str, user_id: int | None = None) -> ConnectionInfo:
+        """`cid` as `user_id` sees it (raises UnknownConnection if they can't)."""
         with self._lock:
-            return self._entry(cid).info
+            return self._entry(cid, user_id).info
+
+    def _set_connected(self, cid: str, kind: str, name: str, user_id: int | None, on: bool) -> None:
+        if user_id is None:
+            self._conn.execute(
+                "INSERT INTO connections (id, kind, name, connected, created_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET connected = excluded.connected",
+                (cid, kind, name, int(on), _now()),
+            )
+        elif on:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO user_connections (user_id, connection_id) VALUES (?, ?)", (user_id, cid))
+        else:
+            self._conn.execute(
+                "DELETE FROM user_connections WHERE user_id = ? AND connection_id = ?", (user_id, cid))
+        self._conn.commit()
 
     # ---- connect / disconnect ---------------------------------------------
-    def connect(self, cid: str) -> ConnectionInfo:
-        """Connect `cid` (no-op if already connected). Checks it is reachable."""
+    def connect(self, cid: str, user_id: int | None = None) -> ConnectionInfo:
+        """Connect `cid` for `user_id` (no-op if already connected). Checks it is reachable."""
         with self._lock:
-            entry = self._entry(cid)
+            entry = self._entry(cid, user_id)
             if entry.info.connected:
                 return entry.info
-            connected = sum(1 for e in self._entries().values() if e.info.connected)
-            if connected >= MAX_CONNECTED:
+            if len(self._connected_ids(user_id)) >= MAX_CONNECTED:
                 raise ConnectionLimitReached(
                     f"{MAX_CONNECTED} databases are already connected. Disconnect one first."
                 )
             self._check_reachable(self.manager(cid))
-            self._conn.execute(
-                "INSERT INTO connections (id, kind, name, connected, created_at) VALUES (?, ?, ?, 1, ?) "
-                "ON CONFLICT(id) DO UPDATE SET connected = 1",
-                (cid, entry.info.kind, entry.info.name, _now()),
-            )
-            self._conn.commit()
+            self._set_connected(cid, entry.info.kind, entry.info.name, user_id, True)
             entry.info.connected = True
             return entry.info
 
-    def disconnect(self, cid: str) -> ConnectionInfo:
+    def disconnect(self, cid: str, user_id: int | None = None) -> ConnectionInfo:
         with self._lock:
-            entry = self._entry(cid)
-            self._conn.execute("UPDATE connections SET connected = 0 WHERE id = ?", (cid,))
-            self._conn.commit()
-            self._close(cid)
+            entry = self._entry(cid, user_id)
+            self._set_connected(cid, entry.info.kind, entry.info.name, user_id, False)
+            if not self._in_use(cid):
+                self._close(cid)                   # nobody else is using it
             entry.info.connected = False
             return entry.info
 
     def add_custom(
         self, name: str, read_url: str, write_url: str | None = None, allow_writes: bool = False,
+        user_id: int | None = None,
     ) -> ConnectionInfo:
         """Validate, test and save a database given by URI, and connect it."""
         name = (name or "").strip()
@@ -347,8 +374,7 @@ class ConnectionRegistry:
         w = _parse_postgres_url(write_url, "write URI") if (write_url or "").strip() else None
 
         with self._lock:
-            connected = sum(1 for e in self._entries().values() if e.info.connected)
-            if connected >= MAX_CONNECTED:
+            if len(self._connected_ids(user_id)) >= MAX_CONNECTED:
                 raise ConnectionLimitReached(
                     f"{MAX_CONNECTED} databases are already connected. Disconnect one first."
                 )
@@ -366,20 +392,27 @@ class ConnectionRegistry:
             cid = _slug(name)
             enc = lambda u: self._fernet.encrypt(u.render_as_string(hide_password=False).encode())  # noqa: E731
             self._conn.execute(
-                "INSERT INTO connections (id, kind, name, read_url, write_url, allow_writes, connected, created_at) "
-                "VALUES (?, 'custom', ?, ?, ?, ?, 1, ?)",
-                (cid, name, enc(r), enc(w) if w else None, int(bool(allow_writes)), _now()),
+                "INSERT INTO connections (id, kind, name, read_url, write_url, allow_writes, connected, created_at, owner_id) "
+                "VALUES (?, 'custom', ?, ?, ?, ?, ?, ?, ?)",
+                (cid, name, enc(r), enc(w) if w else None, int(bool(allow_writes)),
+                 int(user_id is None), _now(), user_id),
             )
+            if user_id is not None:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO user_connections (user_id, connection_id) VALUES (?, ?)", (user_id, cid))
             self._conn.commit()
-            return self._entry(cid).info
+            return self._entry(cid, user_id).info
 
-    def remove_custom(self, cid: str) -> None:
+    def remove_custom(self, cid: str, user_id: int | None = None) -> None:
         with self._lock:
-            entry = self._entry(cid)
+            entry = self._entry(cid, user_id)          # only its owner can see (and remove) it
             if entry.info.kind != "custom":
                 raise InvalidConnectionRequest("Built-in databases can be disconnected but not removed.")
             self._close(cid)
+            from app.profiles import forget_profile
+            forget_profile(cid, stored=True)
             self._conn.execute("DELETE FROM connections WHERE id = ?", (cid,))
+            self._conn.execute("DELETE FROM user_connections WHERE connection_id = ?", (cid,))
             self._conn.commit()
 
     # ---- engines -----------------------------------------------------------
@@ -409,8 +442,11 @@ class ConnectionRegistry:
         held = self._managers.pop(cid, None)
         if held:
             held[0].dispose()
-        from app.services.schema_service import drop_schema_service   # avoid an import cycle
+        # imported here: both modules import this one
+        from app.profiles import forget_profile
+        from app.services.schema_service import drop_schema_service
         drop_schema_service(cid)
+        forget_profile(cid)
 
     def _close_idle(self, keep: str) -> None:
         cutoff = time.monotonic() - IDLE_TIMEOUT_S

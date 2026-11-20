@@ -98,6 +98,8 @@ class AutoInsightState(TypedDict, total=False):
     user_query: str
     session_id: str
     connection_id: str                    # database this session works on (fixed per session)
+    user_id: int | None                   # who owns the session (None: scripts / tests)
+    requested_by: str | None              # the owner's email, for the audit log
 
     # ---- Router outputs ----
     intent: Intent | None
@@ -134,13 +136,18 @@ class AutoInsightState(TypedDict, total=False):
 # ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
-def new_state(user_query: str, session_id: str, connection_id: str = DEFAULT_CONNECTION_ID) -> AutoInsightState:
+def new_state(
+    user_query: str, session_id: str, connection_id: str = DEFAULT_CONNECTION_ID,
+    user_id: int | None = None, requested_by: str | None = None,
+) -> AutoInsightState:
     """Build a fresh state for a new user turn."""
     return AutoInsightState(
         messages=[],
         user_query=user_query,
         session_id=session_id,
         connection_id=connection_id,
+        user_id=user_id,
+        requested_by=requested_by,
         intent=None,
         plan=[],
         current_step=0,

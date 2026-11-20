@@ -12,3 +12,6 @@ wheels/
 AUTOINSIGHT_CONTEXT.md
 # AutoInsight app metadata store (checkpoints, session history)
 backend/data/
+
+# Third-party sample SQL downloaded by database/setup_sample.py
+database/.samples/

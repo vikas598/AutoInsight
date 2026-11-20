@@ -21,15 +21,16 @@ from __future__ import annotations
 
 import json
 
-from app.connections import for_current_database
 from app.llm import chat, is_llm_available
+from app.profiles import get_profile
 from app.state import AutoInsightState
 
 
 # ---------------------------------------------------------------------------
 # Classification prompt (sent to the FAST model)
 # ---------------------------------------------------------------------------
-CLASSIFY_PROMPT = """You classify requests for an automobile dealership data assistant.
+CLASSIFY_PROMPT = """You classify requests for a data assistant working on a database that belongs to {subject}.
+Typical questions for this database: {examples}
 
 Return a JSON object with exactly this shape:
 {{"intent": "<label>", "reason": "<brief rationale, under 15 words>"}}
@@ -66,7 +67,7 @@ Labels (choose exactly one):
     The request is too vague to act on without more info.
 
 - "unsupported"
-    Outside the dealership data domain (greetings, chit-chat, generic coding help).
+    Unrelated to this database (greetings, chit-chat, generic coding help).
 
 User request: {query}
 
@@ -91,6 +92,12 @@ SQL_WRITE_KW   = (
     "add a ", "add new", "add new ", " add ", "create ", "mark ", "set ",
     "cancel ", "assign ", "refund",
 )
+
+
+def _classify_prompt(query: str) -> str:
+    profile = get_profile()
+    examples = "; ".join(f'"{s["question"]}"' for s in profile.suggestions[:4]) or "questions about its tables"
+    return CLASSIFY_PROMPT.format(subject=profile.subject, examples=examples, query=query)
 
 
 def _fallback_classify(query: str) -> str:
@@ -131,7 +138,7 @@ def supervisor_node(state: AutoInsightState) -> dict:
     if is_llm_available():
         try:
             raw = chat(
-                messages=[{"role": "user", "content": for_current_database(CLASSIFY_PROMPT).format(query=query)}],
+                messages=[{"role": "user", "content": _classify_prompt(query)}],
                 temperature=0,
                 json_mode=True,
                 fast=True,                    # cheap + fast model

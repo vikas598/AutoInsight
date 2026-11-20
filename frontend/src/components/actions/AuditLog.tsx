@@ -223,6 +223,7 @@ function AuditDetails({ e }: { e: AuditEntry }) {
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
           <dt className="text-ink-muted">Decision recorded</dt><dd className="font-mono text-ink">{e.decision}</dd>
           <dt className="text-ink-muted">Executed</dt><dd className="text-ink">{e.executed ? "Yes — committed" : "No"}</dd>
+          <dt className="text-ink-muted">Requested by</dt><dd className="text-ink">{e.requested_by ?? "—"}</dd>
           <dt className="text-ink-muted">Decided by</dt><dd className="text-ink">{e.approved_by ?? (e.decision === "auto_approved" ? "System (auto-approval)" : "—")}</dd>
           <dt className="text-ink-muted">Session</dt><dd className="truncate font-mono text-ink" title={e.session_id}>{e.session_id}</dd>
           <dt className="text-ink-muted">Timestamp (UTC)</dt><dd className="font-mono text-ink">{e.timestamp}</dd>

@@ -14,9 +14,38 @@ const RATIO_RE = /(_pct$|^pct_|_rate$|^rate$|_ratio$|share$)/i;
 const COUNT_RE = /(^num_|_count$|^count$|units|quantity|qty|^size$|^n_|total_leads|leads$|sales$|purchases)/i;
 const ID_RE = /(^id$|_id$|^label$|^sale_id$|^cluster$)/i;
 
+// The dealership dashboards always show rupees (formatINRShort below).
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
-const num = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-const int = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+
+// ---- Per-database money & number style -------------------------------------
+// Set from the shown database's profile (DbWorkspace calls setMoneyFormat).
+// "indian": ₹ with lakh/crore and 1,00,000 grouping; "western": the currency's
+// own symbol with K/M/B; no currency: plain numbers, never a guessed symbol.
+let locale = "en-IN";
+let style: "indian" | "western" = "indian";
+let money: Intl.NumberFormat | null = inr;
+let moneySymbol = "₹";
+let num = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+let int = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+let moneyKey = "INR:indian";
+
+export function setMoneyFormat(currency: string | null, moneyStyle: "indian" | "western"): void {
+  const key = `${currency}:${moneyStyle}`;
+  if (key === moneyKey) return;
+  moneyKey = key;
+  style = moneyStyle;
+  locale = moneyStyle === "indian" ? "en-IN" : "en-US";
+  num = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  int = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  try {
+    money = currency
+      ? new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 0 })
+      : null;
+  } catch {
+    money = null;                                   // unknown currency code
+  }
+  moneySymbol = money?.formatToParts(0).find((p) => p.type === "currency")?.value ?? "";
+}
 
 /** "units_sold" → "Units sold" */
 export function humanize(key: string): string {
@@ -61,7 +90,7 @@ export function formatValue(v: unknown, kind: ValueKind): string {
   if (kind === "date" && typeof v === "string") return formatDate(v);
   if (!isNumeric(v)) return String(v);
   switch (kind) {
-    case "currency": return inr.format(v);
+    case "currency": return money ? money.format(v) : num.format(v);
     case "percent":
     case "ratio":    return percent(v, kind);
     case "count":    return int.format(v);
@@ -69,17 +98,25 @@ export function formatValue(v: unknown, kind: ValueKind): string {
   }
 }
 
-/** Compact value for chart axes: ₹12.5L, ₹1.2Cr, 3.4K. */
+/** Compact value for chart axes: ₹12.5L / ₹1.2Cr (Indian style), $1.2M (western), 3.4K. */
 export function formatCompact(v: unknown, kind: ValueKind): string {
   if (!isNumeric(v)) return typeof v === "string" && kind === "date" ? formatDate(v) : String(v ?? "");
   if (kind === "currency" && v < 0) return `−${formatCompact(-v, kind)}`;
   if (kind === "percent" || kind === "ratio") return percent(v, kind);
   const abs = Math.abs(v);
-  const prefix = kind === "currency" ? "₹" : "";
-  if (abs >= 1e7) return `${prefix}${num.format(Math.round((v / 1e7) * 10) / 10)}Cr`;
-  if (abs >= 1e5) return `${prefix}${num.format(Math.round((v / 1e5) * 10) / 10)}L`;
-  if (abs >= 1e3 && kind !== "currency") return `${num.format(Math.round((v / 1e3) * 10) / 10)}K`;
-  return kind === "currency" ? inr.format(v) : num.format(v);
+  const isMoney = kind === "currency" && money !== null;
+  const prefix = isMoney ? moneySymbol : "";
+  const one = (x: number) => num.format(Math.round(x * 10) / 10);
+  if (style === "indian") {
+    if (abs >= 1e7) return `${prefix}${one(v / 1e7)}Cr`;
+    if (abs >= 1e5) return `${prefix}${one(v / 1e5)}L`;
+  } else {
+    if (abs >= 1e9) return `${prefix}${one(v / 1e9)}B`;
+    if (abs >= 1e6) return `${prefix}${one(v / 1e6)}M`;
+  }
+  if (abs >= 1e3 && !isMoney) return `${one(v / 1e3)}K`;
+  if (abs >= 1e3 && style === "western") return `${prefix}${one(v / 1e3)}K`;
+  return isMoney ? money!.format(v) : num.format(v);
 }
 
 /**

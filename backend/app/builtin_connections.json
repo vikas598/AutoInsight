@@ -1,5 +1,5 @@
 {
-  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'features' lists the dataset-specific pages that work for it today.",
+  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'features' lists the dataset-specific pages that work for it today. 'profile' tells the AI Analyst about the business (see app/profiles.py); databases added by URI get a generated one.",
   "connections": [
     {
       "id": "dealership",
@@ -9,10 +9,33 @@
       "subject": "an automobile dealership",
       "description": "Vehicles, sales, customers, leads, service jobs and expenses for an Indian car dealership.",
       "color": "blue",
-      "features": [
-        "overview",
-        "insights"
-      ]
+      "features": ["overview", "insights"],
+      "profile": {
+        "audience": "a dealership manager",
+        "about": "your dealership",
+        "blurb": "Ask in plain language about sales, inventory, customers, leads and service — or request forecasts, customer segments and anomaly checks.",
+        "currency": "INR",
+        "money_style": "indian",
+        "date_column": "sales.sale_date",
+        "glossary": [
+          "Revenue means SUM(sales.sale_price); units sold means COUNT(*) of sales.",
+          "A vehicle's margin is sales.sale_price minus vehicles.cost_price.",
+          "Available inventory is vehicles with status 'available'.",
+          "A lead is converted when its status is 'converted'."
+        ],
+        "table_sensitivity": {
+          "sales": 25, "salespersons": 25, "customers": 20, "vehicles": 20,
+          "expenses": 15, "services": 15, "leads": 10, "inventory_log": 10
+        },
+        "suggestions": [
+          {"category": "Sales", "question": "Which vehicle models sold the most in 2024?"},
+          {"category": "Trends", "question": "Show me the monthly sales trend."},
+          {"category": "Forecast", "question": "Forecast sales for the next 3 months."},
+          {"category": "Segmentation", "question": "Segment customers by spending behavior."},
+          {"category": "Anomalies", "question": "Find unusual sales transactions."},
+          {"category": "Leads", "question": "Analyze lead conversion by source."}
+        ]
+      }
     },
     {
       "id": "retail",
@@ -22,7 +45,34 @@
       "subject": "a multi-category retailer",
       "description": "Stores, customers, products, inventory, orders and returns for a multi-category retailer.",
       "color": "emerald",
-      "features": []
+      "features": [],
+      "profile": {
+        "audience": "a retail operations manager",
+        "about": "your stores",
+        "blurb": "Ask in plain language about stores, products, customers, orders, inventory and returns.",
+        "currency": "INR",
+        "money_style": "indian",
+        "date_column": "orders.order_date",
+        "glossary": [
+          "Revenue means SUM(orders.total_amount) for orders whose status is not 'cancelled' or 'returned'.",
+          "Product-level revenue comes from SUM(order_items.line_total).",
+          "MRP is the printed list price (products.mrp); margin is selling price minus products.cost_price.",
+          "A product is low on stock in a store when inventory.quantity_on_hand <= inventory.reorder_level.",
+          "Online orders have channel 'online'; physical store orders have channel 'in_store'."
+        ],
+        "table_sensitivity": {
+          "orders": 25, "order_items": 25, "returns": 20, "customers": 20,
+          "products": 20, "inventory": 15, "stores": 15
+        },
+        "suggestions": [
+          {"category": "Revenue", "question": "Which product categories brought in the most revenue in 2024?"},
+          {"category": "Trends", "question": "Show the monthly number of orders."},
+          {"category": "Stores", "question": "Compare total sales by store in 2024."},
+          {"category": "Customers", "question": "Who are the top 10 customers by total spend?"},
+          {"category": "Returns", "question": "Which products are returned most often?"},
+          {"category": "Inventory", "question": "Which products are low on stock?"}
+        ]
+      }
     },
     {
       "id": "clinic",
@@ -32,7 +82,33 @@
       "subject": "a multi-specialty hospital",
       "description": "Departments, doctors, patients, appointments, treatments and invoices for a multi-specialty hospital.",
       "color": "rose",
-      "features": []
+      "features": [],
+      "profile": {
+        "audience": "a hospital administrator",
+        "about": "your hospital",
+        "blurb": "Ask in plain language about departments, doctors, patients, appointments, treatments and invoices.",
+        "currency": "INR",
+        "money_style": "indian",
+        "date_column": "appointments.appointment_date",
+        "glossary": [
+          "A no-show is an appointment with status 'no_show'; a teleconsultation has visit_type 'teleconsult'.",
+          "Billed revenue means SUM(invoices.net_amount); invoices.gross_amount is before discount and insurance.",
+          "Collected revenue counts only invoices with payment_status 'paid'.",
+          "Treatments belong to an appointment; invoices are raised for completed appointments."
+        ],
+        "table_sensitivity": {
+          "patients": 25, "invoices": 25, "treatments": 20, "appointments": 20,
+          "doctors": 15, "departments": 10
+        },
+        "suggestions": [
+          {"category": "Departments", "question": "Which departments had the most appointments in 2024?"},
+          {"category": "Trends", "question": "Show the monthly number of appointments."},
+          {"category": "No-shows", "question": "What share of appointments were no-shows each year?"},
+          {"category": "Doctors", "question": "Which doctors completed the most appointments in 2024?"},
+          {"category": "Billing", "question": "What was the total invoiced amount by department in 2024?"},
+          {"category": "Teleconsults", "question": "How has the share of teleconsultations changed by year?"}
+        ]
+      }
     },
     {
       "id": "markets",
@@ -42,7 +118,33 @@
       "subject": "a stock-market research desk (synthetic Indian market data)",
       "description": "Made-up NSE-style companies, an index, gold, silver, investors and trades. For demos only — not investment advice.",
       "color": "amber",
-      "features": []
+      "features": [],
+      "profile": {
+        "audience": "a market analyst",
+        "about": "these markets",
+        "blurb": "Ask in plain language about the companies, the index, gold and silver prices, dividends, investors and trades. All of it is synthetic demo data.",
+        "currency": "INR",
+        "money_style": "indian",
+        "date_column": "daily_prices.trade_date",
+        "glossary": [
+          "All companies, prices and investors are fictional; never present results as real market facts or advice.",
+          "instruments.asset_class is 'equity' for companies, 'index' for the index and 'commodity' for gold and silver.",
+          "A day's closing price is daily_prices.close; returns are in the daily_returns view.",
+          "Trade value is trades.quantity * trades.price; trades.side is 'buy' or 'sell'.",
+          "The index has no trading volume (daily_prices.volume is NULL for it)."
+        ],
+        "table_sensitivity": {
+          "trades": 25, "investors": 25, "daily_prices": 20, "dividends": 15, "instruments": 20
+        },
+        "suggestions": [
+          {"category": "Prices", "question": "Show the index's closing value at the end of each month."},
+          {"category": "Gold", "question": "How did gold's price change during March 2023?"},
+          {"category": "Companies", "question": "Which companies paid the most dividends in 2024?"},
+          {"category": "Investors", "question": "Which 10 investors traded the most by value in 2024?"},
+          {"category": "Volume", "question": "Which month had the highest trading volume?"},
+          {"category": "Sectors", "question": "List the companies by sector."}
+        ]
+      }
     }
   ]
 }

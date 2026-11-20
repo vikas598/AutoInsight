@@ -11,6 +11,7 @@ from functools import wraps
 
 from app.agents import ml_agent_node, sql_agent_node, supervisor_node
 from app.agents.sql_agent import _handle_approval
+from app.auth import as_session_owner
 from app.connections import DEFAULT_CONNECTION_ID, use_connection
 from app.routing import route_after_agent, route_from_supervisor
 from app.state import AutoInsightState
@@ -23,7 +24,7 @@ def _on_session_database(node):
     """
     @wraps(node)
     def run(state: AutoInsightState) -> dict:
-        with use_connection(state.get("connection_id") or DEFAULT_CONNECTION_ID):
+        with use_connection(state.get("connection_id") or DEFAULT_CONNECTION_ID),                 as_session_owner(state.get("requested_by")):
             return node(state)
     return run
 

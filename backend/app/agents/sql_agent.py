@@ -36,9 +36,9 @@ import json
 import sqlglot
 import sqlglot.expressions as exp
 
-from app.connections import for_current_database
 from app.db import get_connection_manager
-from app.llm import chat, is_llm_available
+from app.llm import LLMRateLimited, chat, is_llm_available
+from app.profiles import get_profile
 from app.services.safety_pipeline import Assessment, get_safety_pipeline
 from app.services.schema_service import get_schema_service
 from app.services.sql_executor import SQLExecutionError, execute_read_query
@@ -48,7 +48,9 @@ from app.state import MAX_RETRIES, AutoInsightState, QueryResult, WriteAssessmen
 # ===========================================================================
 # Prompts
 # ===========================================================================
-SQL_READ_SYSTEM_PROMPT = """You are a PostgreSQL expert for an automobile dealership. Given the schema below and a user's natural language question, write a single SELECT query that answers it.
+SQL_READ_SYSTEM_PROMPT = """You are a PostgreSQL expert working on a database that belongs to {subject}. Given the schema below and a user's natural language question, write a single SELECT query that answers it.
+
+{context}
 
 RULES:
 - Output ONLY the SQL query — no explanations, no markdown fences, no comments
@@ -58,7 +60,8 @@ RULES:
 - When aggregating, include every non-aggregated column in GROUP BY
 - For time-based queries use DATE_TRUNC / EXTRACT (dialect: PostgreSQL)
 - For "top N" / "latest" use ORDER BY ... LIMIT N
-- Monetary columns are in INR; dates follow the YYYY-MM-DD format
+- Follow the business terms above when the question uses them
+- Give result columns short readable names (AS total_revenue, AS month)
 - NEVER emit INSERT, UPDATE, DELETE, DROP, TRUNCATE, or any DDL
 
 {schema_text}
@@ -66,14 +69,17 @@ RULES:
 Reply with the SQL query only."""
 
 
-SQL_WRITE_SYSTEM_PROMPT = """You are a PostgreSQL expert for an automobile dealership. Given the schema below and a user's natural language request to CHANGE data, write a single INSERT, UPDATE, or DELETE statement.
+SQL_WRITE_SYSTEM_PROMPT = """You are a PostgreSQL expert working on a database that belongs to {subject}. Given the schema below and a user's natural language request to CHANGE data, write a single INSERT, UPDATE, or DELETE statement.
+
+{context}
 
 RULES:
 - Output ONLY the SQL — no explanations, no markdown fences, no comments
 - Choose exactly one of: INSERT INTO ..., UPDATE ..., DELETE FROM ...
 - Use ONLY tables and columns from the schema below
 - For UPDATE and DELETE, ALWAYS include a WHERE clause (never unbounded)
-- Prefer WHERE on primary keys (`id = ...`) for surgical operations
+- Prefer WHERE on the table's primary key (marked PK) for surgical operations
+- Only tables can be changed, never views
 - Respect CHECK constraints — only use enum values the schema lists
 - For INSERT, include every NOT NULL column that has no DEFAULT
 - NEVER emit SELECT, DROP, TRUNCATE, CREATE, ALTER, or any DDL
@@ -86,12 +92,15 @@ The Safety Pipeline will show the user a preview + risk score before this runs. 
 Reply with the SQL query only."""
 
 
-READ_NARRATIVE_PROMPT = """You are a business analyst speaking to a dealership manager. Given the user's question and the SQL result, write a concise 2-3 sentence answer in plain English.
+READ_NARRATIVE_PROMPT = """You are a business analyst speaking to {audience}. Given the user's question and the SQL result, write a concise 2-3 sentence answer in plain English.
+
+{context}
 
 RULES:
 - Lead with the direct answer (the number, the trend, the finding)
 - Quote specific figures from the result
-- Format money as Indian Rupees using lakh/crore for large amounts (₹1.5 lakh, ₹2.3 crore). Smaller amounts: ₹45,000
+- Follow the money rule above
+- If you interpreted a relative period ("this year"), say which dates you used
 - Do NOT describe the SQL or how it was computed
 - Do NOT suggest next steps unless the data clearly asks for them
 
@@ -106,12 +115,14 @@ Result ({row_count} rows{truncated_note}):
 Write the narrative answer now:"""
 
 
-WRITE_NARRATIVE_PROMPT = """You are a business analyst reporting a database change to a dealership manager. State what just happened in 1-2 sentences.
+WRITE_NARRATIVE_PROMPT = """You are a business analyst reporting a database change to {audience}. State what just happened in 1-2 sentences.
+
+{context}
 
 RULES:
 - Lead with the action (Updated / Inserted / Deleted) and the count
 - Reference specific values from the user's request when they help clarity
-- Format money as Indian Rupees with lakh/crore where sensible
+- Follow the money rule above
 - Do NOT describe the SQL
 - Do NOT suggest next steps
 
@@ -160,10 +171,12 @@ def _handle_read(state: AutoInsightState) -> dict:
         return _fail(state, "No user query provided")
 
     schema_svc = get_schema_service()
-    schema_text = schema_svc.get_schema_text()
+    schema_text = schema_svc.get_schema_text(user_query)
 
     try:
-        sql = _generate_sql(user_query, schema_text, SQL_READ_SYSTEM_PROMPT)
+        sql = _generate_sql(user_query, schema_text, SQL_READ_SYSTEM_PROMPT, _previous_attempt(state))
+    except LLMRateLimited as e:
+        return _stop(str(e))
     except Exception as e:
         return _fail(state, f"SQL generation failed: {e}")
 
@@ -211,11 +224,13 @@ def _handle_write(state: AutoInsightState) -> dict:
         return {"error": msg, "retry_count": MAX_RETRIES, "response": msg}
 
     schema_svc = get_schema_service()
-    schema_text = schema_svc.get_schema_text()
+    schema_text = schema_svc.get_schema_text(user_query)
 
     # ---- 1. Generate write SQL ----
     try:
-        sql = _generate_sql(user_query, schema_text, SQL_WRITE_SYSTEM_PROMPT)
+        sql = _generate_sql(user_query, schema_text, SQL_WRITE_SYSTEM_PROMPT, _previous_attempt(state))
+    except LLMRateLimited as e:
+        return _stop(str(e))
     except Exception as e:
         return _fail(state, f"SQL generation failed: {e}")
 
@@ -388,19 +403,34 @@ def _execute_assessment(
 # ===========================================================================
 # Shared helpers
 # ===========================================================================
-def _generate_sql(user_query: str, schema_text: str, system_template: str) -> str:
+def _previous_attempt(state: AutoInsightState) -> tuple[str, str] | None:
+    """On a retry: the SQL that failed and why, so the model can correct it."""
+    if state.get("retry_count", 0) > 0 and state.get("error"):
+        return (state.get("sql_query") or "", str(state["error"])[:500])
+    return None
+
+
+def _generate_sql(
+    user_query: str, schema_text: str, system_template: str,
+    previous: tuple[str, str] | None = None,
+) -> str:
     """Call the LLM to produce a SQL query (read or write)."""
     if not is_llm_available():
         raise RuntimeError("LLM not configured — set LLM_API_KEY in .env")
-    system = for_current_database(system_template).format(schema_text=schema_text)
-    content = chat(
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": user_query},
-        ],
-        temperature=0,
-        max_tokens=600,
+    profile = get_profile()
+    system = system_template.format(
+        subject=profile.subject, context=profile.prompt_context(), schema_text=schema_text,
     )
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user_query},
+    ]
+    if previous and previous[0]:
+        messages += [
+            {"role": "assistant", "content": previous[0]},
+            {"role": "user", "content": f"That query failed: {previous[1]}\nWrite a corrected query. Reply with the SQL only."},
+        ]
+    content = chat(messages=messages, temperature=0, max_tokens=600)
     return _strip_sql_markdown(content)
 
 
@@ -470,7 +500,8 @@ def _narrate_read_result(user_query: str, result: QueryResult) -> str:
         reply = chat(
             messages=[{
                 "role": "user",
-                "content": for_current_database(READ_NARRATIVE_PROMPT).format(
+                "content": READ_NARRATIVE_PROMPT.format(
+                    audience=get_profile().audience, context=get_profile().prompt_context(),
                     user_query=user_query, sql=result["executed_sql"],
                     row_count=result["row_count"],
                     truncated_note=truncated_note,
@@ -493,7 +524,8 @@ def _narrate_write_result(user_query: str, assessment: Assessment, affected_rows
         reply = chat(
             messages=[{
                 "role": "user",
-                "content": for_current_database(WRITE_NARRATIVE_PROMPT).format(
+                "content": WRITE_NARRATIVE_PROMPT.format(
+                    audience=get_profile().audience, context=get_profile().prompt_context(),
                     user_query=user_query,
                     operation=assessment.operation,
                     target_table=assessment.target_table,
@@ -526,6 +558,11 @@ def _simple_write_narrative(assessment: Assessment, affected: int) -> str:
 # ---------------------------------------------------------------------------
 # Error helper
 # ---------------------------------------------------------------------------
+def _stop(msg: str) -> dict:
+    """An error retrying can't fix (e.g. the AI service's usage limit): no retries."""
+    return {"error": msg, "retry_count": MAX_RETRIES, "response": msg}
+
+
 def _fail(state: AutoInsightState, msg: str, sql: str = "") -> dict:
     return {
         "error":       msg,

@@ -3,10 +3,17 @@
 
 import { ArrowRight } from "lucide-react";
 import { Reveal } from "../ui/Reveal";
-import { analystGuide } from "../../analystPrompts";
+import { iconFor } from "../../analystPrompts";
 
-// The Overview exists only for the dealership so far (Phase 5 generalises it)
-const SUGGESTED_PROMPTS = analystGuide("dealership", "Car dealership").prompts;
+// The Overview exists only for the dealership so far (Phase 5 generalises it),
+// so these are the dealership's questions (same wording as its profile's).
+const SUGGESTED_PROMPTS = [
+  { category: "Trends", question: "Show me the monthly sales trend." },
+  { category: "Forecast", question: "Forecast sales for the next 3 months." },
+  { category: "Segmentation", question: "Segment customers by spending behavior." },
+  { category: "Anomalies", question: "Find unusual sales transactions." },
+  { category: "Leads", question: "Analyze lead conversion by source." },
+].map((p) => ({ ...p, icon: iconFor(p.category) }));
 
 // The analyses most useful from an overview; same wording as the Analyst's
 // own suggestions so they behave identically

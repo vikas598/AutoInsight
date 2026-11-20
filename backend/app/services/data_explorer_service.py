@@ -21,6 +21,7 @@ Two small, read-only capabilities for the Data & Settings page:
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 from sqlalchemy import text
@@ -28,11 +29,16 @@ from sqlalchemy import text
 from app.db import get_connection_manager
 from app.llm import get_llm_config
 from app.services.safety_pipeline import RISK_THRESHOLD
-from app.services.schema_service import get_schema_service
+from app.services.schema_service import get_schema_service, quote_table
 from app.services.sql_executor import _serialize
 
 PREVIEW_MAX_ROWS = 25
-WITHHELD_COLUMNS = {"email", "phone"}
+# Contact details and secrets are withheld from samples (the page has no
+# authentication). Matched on column names, so it covers any database.
+WITHHELD_COLUMNS = re.compile(
+    r"(e_?mail|phone|mobile|address|street|password|passwd|secret|token|ssn|aadhaar|passport|card_?(no|number))",
+    re.IGNORECASE,
+)
 
 
 class UnknownTable(LookupError):
@@ -48,21 +54,25 @@ def table_preview(table: str, limit: int = 10) -> dict[str, Any]:
     if meta is None:
         raise UnknownTable(table)
 
-    shown = [c.name for c in meta.columns if c.name.lower() not in WITHHELD_COLUMNS]
-    withheld = [c.name for c in meta.columns if c.name.lower() in WITHHELD_COLUMNS]
+    shown = [c.name for c in meta.columns if not WITHHELD_COLUMNS.search(c.name)]
+    withheld = [c.name for c in meta.columns if WITHHELD_COLUMNS.search(c.name)]
     pk = [c.name for c in meta.columns if c.primary_key]
 
     engine = get_connection_manager().read_engine
-    q = engine.dialect.identifier_preparer.quote
-    cols_sql = ", ".join(q(c) for c in shown)
+    q = engine.dialect.identifier_preparer.quote_identifier
+    rel = quote_table(meta, engine)
+    cols_sql = ", ".join(q(c) for c in shown) or "NULL AS no_columns_shown"
     order_sql = f" ORDER BY {', '.join(q(c) for c in pk)}" if pk else ""
 
     with engine.connect() as conn:
         rows = conn.execute(
-            text(f"SELECT {cols_sql} FROM {q(meta.name)}{order_sql} LIMIT :limit"),
+            text(f"SELECT {cols_sql} FROM {rel}{order_sql} LIMIT :limit"),
             {"limit": limit},
         ).fetchall()
-        row_count = int(conn.execute(text(f"SELECT COUNT(*) FROM {q(meta.name)}")).scalar_one())
+        # Huge tables: the planner's estimate instead of a slow full count
+        row_count = meta.row_count if meta.row_count_estimated else int(
+            conn.execute(text(f"SELECT COUNT(*) FROM {rel}")).scalar_one()
+        )
 
     return {
         "table": meta.name,
