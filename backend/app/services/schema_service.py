@@ -475,8 +475,14 @@ class SchemaService:
 
         valid_tables = {t.lower() for t in self._cache.tables}
 
+        # Names defined by WITH ... AS (...) are query-local tables, not
+        # schema tables; their own bodies are still checked below
+        cte_names = {cte.alias.lower() for cte in parsed.find_all(exp.CTE) if cte.alias}
+
         for tbl in parsed.find_all(exp.Table):
             tbl_name = tbl.name.lower()
+            if tbl_name in cte_names and not tbl.db:
+                continue
             if tbl_name not in valid_tables:
                 errors.append(f"Unknown table: `{tbl_name}`")
 
@@ -491,8 +497,8 @@ class SchemaService:
                 continue
             tbl_alias = col.table.lower()
             resolved = alias_to_table.get(tbl_alias, tbl_alias)
-            if resolved not in valid_tables:
-                continue
+            if resolved in cte_names or resolved not in valid_tables:
+                continue                    # CTE columns are defined by the query itself
             table_info = self._cache.tables[resolved]
             table_cols = {c.name.lower() for c in table_info.columns}
             col_name = col.name.lower()

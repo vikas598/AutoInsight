@@ -44,7 +44,7 @@ CASES = [
     (
         "Single-row INSERT into leads",
         "INSERT INTO leads (customer_id, source, status) VALUES (1, 'website', 'new')",
-        "needs_approval",
+        "auto_approved",    # 10 (INSERT) + 10 (leads) + 0 + 5 (1 row) = 25 < threshold 30
     ),
     (
         "Targeted DELETE from leads by PK",

@@ -78,7 +78,7 @@ def main() -> int:
     check("read role has no write privilege (live check)", s["database"]["read_role_can_modify"] is False)
     check("api key reported only as a boolean", isinstance(s["llm"]["api_key_configured"], bool))
     check("risk threshold reported", isinstance(s["safety"]["approval_risk_threshold"], int), str(s["safety"]["approval_risk_threshold"]))
-    check("in-memory approval store flagged", s["safety"]["approval_store_persistent"] is False, s["safety"]["approval_store"])
+    check("persistent approval store reported", s["safety"]["approval_store_persistent"] is True, s["safety"]["approval_store"])
 
     # ---- Preview ----
     print("\nGET /api/schema/tables/{t}/preview")

@@ -177,7 +177,7 @@ export interface AuditEntry {
 
 // ---------------------------------------------------------------------------
 // Approval queue — GET /api/approvals/pending
-// (read from the LangGraph checkpointer; in-process, cleared by a restart)
+// (read from the LangGraph checkpointer; persistent, survives a restart)
 // ---------------------------------------------------------------------------
 
 export interface PendingApproval {

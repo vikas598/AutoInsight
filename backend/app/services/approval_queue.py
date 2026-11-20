@@ -9,15 +9,17 @@ checkpointer which threads are currently paused there.
 So the queue can never disagree with LangGraph: a thread is "pending" exactly
 when resuming it would run the approval handler.
 
-Scope: the checkpointer is MemorySaver (in-process), so the queue covers this
-API process only and is emptied by a restart — the same lifetime as the
-paused graphs themselves.
+Scope: the API uses the persistent SQLite checkpointer (app_store), so paused
+writes — and therefore this queue — survive a restart. Any other checkpointer
+(e.g. MemorySaver in tests) works too, via checkpointer.list().
 """
 
 from __future__ import annotations
 
 import threading
 from typing import Any
+
+from app.services.app_store import checkpoint_thread_ids
 
 WAIT_NODE = "wait_approval"
 
@@ -61,13 +63,14 @@ def thread_exists(graph, session_id: str) -> bool:
 
 def list_pending(graph) -> list[dict[str, Any]]:
     """Every session currently paused for approval, oldest proposal first."""
-    thread_ids: list[str] = []
-    seen: set[str] = set()
-    for cp in graph.checkpointer.list(None):
-        tid = cp.config["configurable"]["thread_id"]
-        if tid not in seen:
-            seen.add(tid)
-            thread_ids.append(tid)
+    thread_ids = checkpoint_thread_ids(graph.checkpointer)
+    if thread_ids is None:                      # non-SQLite checkpointer
+        thread_ids, seen = [], set()
+        for cp in graph.checkpointer.list(None):
+            tid = cp.config["configurable"]["thread_id"]
+            if tid not in seen:
+                seen.add(tid)
+                thread_ids.append(tid)
 
     items = []
     for tid in thread_ids:

@@ -11,3 +11,5 @@ wheels/
 .env
 database/
 AUTOINSIGHT_CONTEXT.md
+# AutoInsight app metadata store (checkpoints, session history)
+backend/data/

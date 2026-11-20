@@ -133,7 +133,7 @@ export function useAnalystSession() {
       setExportState({ status: "done", filename: info.filename, url: info.url, sizeKb: info.size_kb });
     } catch (e) {
       const message = e instanceof ApiError && e.status === 404
-        ? "The server has no history for this conversation, so there is nothing to export. This happens if the backend restarted since the conversation began."
+        ? "The server has no history for this conversation, so there is nothing to export."
         : `The report could not be generated. ${errorMessage(e)}`;
       setExportState({ status: "error", message });
     }

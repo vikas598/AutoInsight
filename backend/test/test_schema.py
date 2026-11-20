@@ -110,7 +110,7 @@ def test_caching(svc: SchemaService) -> None:
 
 
 def main() -> None:
-    svc = SchemaService(llm_client=None)   # stub-mode enrichment
+    svc = SchemaService(use_llm=False)     # stub-mode enrichment
 
     test_discovery(svc)
     test_enum_extraction(svc)

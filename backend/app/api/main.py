@@ -19,14 +19,16 @@ Routes:
 
 Session continuity is via LangGraph's checkpointer — the session_id becomes
 the LangGraph thread_id, so multi-turn flows (query → approval → execute)
-keep their state server-side between HTTP calls.
+keep their state server-side between HTTP calls. The checkpointer and the
+per-session history live in the SQLite app store (app/services/app_store.py),
+so paused approvals and report history survive a restart.
 """
 
 from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -35,6 +37,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.graph import build_graph
+from app.services.app_store import get_checkpointer, get_session_history
 from app.services.approval_queue import list_pending, pending_state, session_lock, thread_exists
 from app.services.audit_log import get_audit_logger
 from app.services.data_explorer_service import PREVIEW_MAX_ROWS, UnknownTable, system_status, table_preview
@@ -67,10 +70,9 @@ app.add_middleware(
 
 
 # ---------------------------------------------------------------------------
-# Shared state — graph singleton + per-session history (for PDF export)
+# Shared state — graph singleton backed by the persistent app store
 # ---------------------------------------------------------------------------
-graph = build_graph()
-_session_history: dict[str, list[dict[str, Any]]] = {}
+graph = build_graph(checkpointer=get_checkpointer())
 
 
 # ---------------------------------------------------------------------------
@@ -264,8 +266,8 @@ class PendingApprovalsResponse(BaseModel):
 def api_pending_approvals() -> PendingApprovalsResponse:
     """
     Writes currently paused for a human decision, read directly from the
-    LangGraph checkpointer (no separate store). In-process memory: a restart
-    clears both the paused graphs and this list.
+    LangGraph checkpointer (no separate store). The checkpointer is persistent,
+    so paused writes are still listed — and can be decided — after a restart.
     """
     items = [PendingApproval(**i) for i in list_pending(graph)]
     return PendingApprovalsResponse(pending=items, count=len(items))
@@ -274,7 +276,7 @@ def api_pending_approvals() -> PendingApprovalsResponse:
 @app.post("/api/report/{session_id}")
 def api_report(session_id: str) -> dict:
     """Build a PDF of the session so far."""
-    entries = _session_history.get(session_id)
+    entries = get_session_history().get(session_id)
     if not entries:
         raise HTTPException(status_code=404, detail="No history for this session")
 
@@ -326,7 +328,7 @@ def _build_response(session_id: str, state: dict) -> ChatResponse:
 
     # Record every turn for PDF export (even approval-pending ones so the
     # history shows the proposed change)
-    _session_history.setdefault(session_id, []).append({
+    get_session_history().append(session_id, {
         "user_query": state.get("user_query", ""),
         "response":   state.get("response", ""),
         "sql_query":  state.get("sql_query", ""),

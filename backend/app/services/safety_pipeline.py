@@ -304,6 +304,12 @@ _FORBIDDEN = (
     exp.Drop, exp.Create, exp.Alter, exp.TruncateTable, exp.Merge,
 )
 
+# Data-changing statements. Only the top-level statement may be one of these:
+# Postgres runs a data-modifying CTE (WITH d AS (DELETE ...) INSERT ...) even
+# when nothing references it, so a nested one would execute a second, unscored
+# write hidden behind the top-level operation.
+_DML = (exp.Insert, exp.Update, exp.Delete)
+
 
 def _parse_and_classify(sql: str):
     """Return (ok, operation, target_table, parsed, error)."""
@@ -321,6 +327,10 @@ def _parse_and_classify(sql: str):
         if isinstance(node, _FORBIDDEN):
             return (False, None, None, None,
                     f"DDL / destructive operation not allowed: {type(node).__name__}")
+        if node is not parsed and isinstance(node, _DML):
+            return (False, None, None, None,
+                    f"Only one data change per request: found a nested "
+                    f"{_ALLOWED_WRITE.get(type(node), type(node).__name__)} inside the statement")
 
     # Top-level must be INSERT / UPDATE / DELETE
     operation = None
@@ -341,16 +351,19 @@ def _parse_and_classify(sql: str):
 
 
 def _extract_target_table(parsed, operation: str) -> str | None:
-    """Pull the target table name out of an INSERT / UPDATE / DELETE AST."""
-    if operation == "INSERT":
-        tbl = parsed.find(exp.Table)
-    elif operation == "UPDATE":
-        tbl = parsed.find(exp.Table)
-    elif operation == "DELETE":
-        tbl = parsed.find(exp.Table)
-    else:
-        tbl = None
-    return tbl.name.lower() if tbl else None
+    """
+    Pull the target table name out of an INSERT / UPDATE / DELETE AST.
+
+    Reads the statement's own target (`parsed.this`) rather than the first
+    table found anywhere, which with a WITH clause or INSERT ... SELECT could
+    be a source table instead of the one being written.
+    """
+    target = parsed.this
+    if isinstance(target, exp.Schema):          # INSERT INTO t (cols) ...
+        target = target.this
+    if isinstance(target, exp.Table) and target.name:
+        return target.name.lower()
+    return None
 
 
 # ===========================================================================
@@ -439,6 +452,11 @@ def _run_preview(
     """
     engine = get_connection_manager().read_engine     # read-only for the preview
 
+    # A WITH clause on the write must also prefix the preview queries, since
+    # the WHERE / source SELECT may reference its CTEs
+    with_clause = parsed.args.get("with_") or parsed.args.get("with")
+    cte_prefix = f"{with_clause.sql(dialect='postgres')} " if with_clause else ""
+
     if operation == "INSERT":
         # INSERT ... VALUES — rowcount = len(VALUES tuples)
         # INSERT ... SELECT — we can run the SELECT to count
@@ -446,10 +464,10 @@ def _run_preview(
         if values_count is not None:
             return ([], [], values_count)
         # INSERT ... SELECT path
-        select = parsed.find(exp.Select)
-        if select is None:
+        source = parsed.args.get("expression")
+        if source is None:
             return ([], [], 0)
-        count_sql = f"SELECT COUNT(*) FROM ({select.sql(dialect='postgres')}) sub"
+        count_sql = f"{cte_prefix}SELECT COUNT(*) FROM ({source.sql(dialect='postgres')}) sub"
         try:
             with engine.connect() as conn:
                 n = conn.execute(text(count_sql)).scalar() or 0
@@ -460,8 +478,8 @@ def _run_preview(
     # UPDATE / DELETE preview SELECT
     where = parsed.find(exp.Where)
     where_sql = f"WHERE {where.this.sql(dialect='postgres')}" if where else ""
-    preview_sql = f'SELECT * FROM "{target_table}" {where_sql} LIMIT {PREVIEW_MAX_ROWS}'
-    count_sql = f'SELECT COUNT(*) FROM "{target_table}" {where_sql}'
+    preview_sql = f'{cte_prefix}SELECT * FROM "{target_table}" {where_sql} LIMIT {PREVIEW_MAX_ROWS}'
+    count_sql = f'{cte_prefix}SELECT COUNT(*) FROM "{target_table}" {where_sql}'
 
     cols: list[str] = []
     rows: list[list[Any]] = []
@@ -483,8 +501,8 @@ def _run_preview(
 
 def _count_insert_values(parsed) -> int | None:
     """For an INSERT ... VALUES, return the number of value tuples. Else None."""
-    values = parsed.find(exp.Values)
-    if values is None:
+    values = parsed.args.get("expression")
+    if not isinstance(values, exp.Values):
         return None
     return len(values.expressions)
 
