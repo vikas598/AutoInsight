@@ -62,10 +62,15 @@ export function SettingsPanel({ status, health }: { status: SystemStatus; health
       <Group
         title="Database connection"
         rows={[
-          ["Database", db.type],
+          ["Database", `${status.connection.name} · ${db.type}`],
           ["Connection", <State tone={db.reachable ? "ok" : "warn"}>{db.reachable ? "Connected" : db.error ?? "Not reachable"}</State>],
-          ["Read and write access", <State tone={db.separate_read_write_roles ? "ok" : "warn"}>
-            {db.separate_read_write_roles ? "Separate database roles for reading and for changes" : "Reads and changes use the same database role"}
+          ["Read and write access", !db.writes_enabled
+            ? <State tone="ok">Read login only — no login that can change data</State>
+            : <State tone={db.separate_read_write_roles ? "ok" : "warn"}>
+                {db.separate_read_write_roles ? "Separate database roles for reading and for changes" : "Reads and changes use the same database role"}
+              </State>],
+          ["Data changes", <State tone={db.writes_enabled ? "ok" : "off"}>
+            {db.writes_enabled ? "Allowed after the safety checks, and approval when risky" : "Not allowed — connected read-only"}
           </State>],
           ["Read-only role", db.read_role_can_modify === null
             ? <State tone="off">Not checked</State>
@@ -73,8 +78,8 @@ export function SettingsPanel({ status, health }: { status: SystemStatus; health
                 {db.read_role_can_modify ? "Has write privileges — queries are not protected by the database" : "Cannot modify any table (checked live)"}
               </State>],
         ]}
-        note={<>Connection details are read from the server’s environment configuration when it starts. They are not shown here and
-          cannot be changed from this page; to connect a different database, update the deployment configuration and restart the server.</>}
+        note={<>Built-in databases use the logins in the server’s environment configuration; databases added by URI are stored
+          encrypted on the server. Neither is ever shown here. Connect, disconnect or add databases from “Connect or manage” in the sidebar.</>}
       />
 
       <Group title="Language model" rows={[

@@ -9,9 +9,9 @@ to remember about its own sessions:
     for approval (tables `checkpoints` / `writes`, created by SqliteSaver)
   * session_history      — one row per answered turn, used for PDF export
 
-Every history row carries a `connection_id` so that, once several databases
-can be connected, each record says which database it belongs to. Until then
-everything uses DEFAULT_CONNECTION_ID.
+Every history row carries the `connection_id` of the database the session
+works on (see app/connections.py). The registry of connected databases is
+kept in this file too (table `connections`).
 
 Location: data/app.db relative to the working directory (run the API from
 backend/, like logs/ and reports/). Override with APP_DB_PATH.
@@ -28,7 +28,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CONNECTION_ID = "default"
+# The built-in database used when no connection is named (tests, scripts)
+DEFAULT_CONNECTION_ID = "dealership"
 
 
 def _db_path() -> Path:
@@ -98,6 +99,11 @@ class SessionHistory:
                 "CREATE INDEX IF NOT EXISTS ix_session_history_session "
                 "ON session_history (session_id, id)"
             )
+            # Rows written before databases had ids belong to the dealership
+            self._conn.execute(
+                "UPDATE session_history SET connection_id = ? WHERE connection_id = 'default'",
+                (DEFAULT_CONNECTION_ID,),
+            )
 
     def append(
         self,
@@ -116,6 +122,15 @@ class SessionHistory:
                     json.dumps(entry, default=str),
                 ),
             )
+
+    def connection_of(self, session_id: str) -> str | None:
+        """The database a session's history was recorded against, if any."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT connection_id FROM session_history WHERE session_id = ? ORDER BY id LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return row[0] if row else None
 
     def get(self, session_id: str) -> list[dict[str, Any]]:
         """Every recorded turn of a session, oldest first."""

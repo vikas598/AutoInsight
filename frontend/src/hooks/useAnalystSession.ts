@@ -1,5 +1,7 @@
 // useAnalystSession — conversation, approval and report state for the AI
-// Analyst. Lives above the page so the conversation survives navigation.
+// Analyst on one database. Lives above the page so the conversation survives
+// navigation, and one instance exists per database, so switching databases
+// and back finds each conversation where it was left.
 //
 // Single sources of truth:
 //   * `messages`          — every turn, including approval proposals
@@ -7,8 +9,8 @@
 //   * `pendingApprovalId` — which proposal message is awaiting a decision;
 //                           its assessment lives on that message, not copied
 
-import { useCallback, useRef, useState } from "react";
-import { api, ApiError, errorMessage } from "../api";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { api, ApiError, dbApi, errorMessage } from "../api";
 import type { AssistantMessage, ChatResponse, Decision, Message } from "../types";
 
 type InFlight = null | { kind: "chat" } | { kind: "decision"; decision: Decision };
@@ -25,7 +27,8 @@ export type ExportState =
 
 const newId = () => crypto.randomUUID();
 
-export function useAnalystSession() {
+export function useAnalystSession(connectionId: string) {
+  const db = useMemo(() => dbApi(connectionId), [connectionId]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inFlight, setInFlight] = useState<InFlight>(null);
@@ -55,7 +58,7 @@ export function useAnalystSession() {
     setInFlight({ kind: "chat" });
 
     try {
-      const res = await api.chat(sessionId, text);
+      const res = await db.chat(sessionId, text);
       if (run !== epoch.current) return;
       setSessionId(res.session_id);
 
@@ -75,7 +78,7 @@ export function useAnalystSession() {
     } finally {
       if (run === epoch.current) setInFlight(null);
     }
-  }, [inFlight, pendingApprovalId, sessionId]);
+  }, [db, inFlight, pendingApprovalId, sessionId]);
 
   const decide = useCallback(async (decision: Decision): Promise<DecisionResult> => {
     if (!pendingApprovalId || !sessionId || inFlight) {
@@ -154,6 +157,7 @@ export function useAnalystSession() {
   const questionCount = messages.filter((m) => m.role === "user" && !m.deliveryError).length;
 
   return {
+    connectionId,
     sessionId,
     messages,
     inFlight,

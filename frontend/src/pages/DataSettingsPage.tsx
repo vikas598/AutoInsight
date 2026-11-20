@@ -16,8 +16,9 @@ type Tab = "data" | "settings";
 
 interface Props {
   state: DataSettingsState;
-  /** Shared Overview data — supplies the sales date range. */
-  dataset: OverviewState;
+  /** Shared Overview data — supplies the sales date range. Null for
+   *  databases without an Overview yet. */
+  dataset: OverviewState | null;
 }
 
 export function DataSettingsPage({ state, dataset }: Props) {
@@ -99,10 +100,10 @@ function DataExplorer({ state, dataset }: Props) {
 function Overview({ schema, status, dataset }: {
   schema: { table_count: number; total_rows: number } | null;
   status: Load<SystemStatus>;
-  dataset: OverviewState;
+  dataset: OverviewState | null;
 }) {
   const db = status.status === "ready" ? status.data.database : null;
-  const extent = dataset.overview.status === "ready" ? dataset.overview.data.data_extent : null;
+  const extent = dataset?.overview.status === "ready" ? dataset.overview.data.data_extent : null;
 
   const tiles: { label: string; value: string; hint: string }[] = [
     {
@@ -116,10 +117,14 @@ function Overview({ schema, status, dataset }: {
       value: schema ? formatValue(schema.total_rows, "count") : "…",
       hint: "Counted when the server first read the schema",
     },
-    {
+    dataset ? {
       label: "Latest sale on record",
       value: extent ? longDate(extent.last_sale_date) : "…",
       hint: extent ? `Sales from ${longDate(extent.first_sale_date)} · historical data, not live` : "Loading",
+    } : {
+      label: "Access",
+      value: db ? (db.writes_enabled ? "Read & approved changes" : "Read-only") : "…",
+      hint: "Every query runs in a read-only transaction",
     },
   ];
 

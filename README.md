@@ -195,6 +195,8 @@ DATABASE_URL_READ=postgresql://autoinsight_reader:autoreader@localhost:5432/auto
 DATABASE_URL_WRITE=postgresql://autoinsight_writer:autowriter@localhost:5432/autoinsight
 DATABASE_URL=postgresql://autoinsight_reader:autoreader@localhost:5432/autoinsight
 
+# Encrypts the URIs of databases added in the app. If it is missing or not a valid key, the backend
+# generates one in backend/data/fernet.key (git-ignored). Changing it makes saved URIs unreadable.
 # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 FERNET_KEY=<generated key>
 
@@ -271,9 +273,32 @@ npm run dev
 
 Open <http://localhost:5173>. The Vite dev server forwards `/api/*` to `localhost:8000`, so the backend must be
 running. The app has these pages: Overview, AI Analyst (chat), Insights & Forecasts, Action Center (write
-approvals and audit trail) and Data & Settings.
+approvals and audit trail) and Data & Settings. Each page works on one database at a time, except the Action
+Center, which covers all of them.
 
 For a production build of the frontend, run `npm run build`. The output goes to `frontend/dist/`.
+
+### 4.1 Working with several databases
+
+Up to five databases can be connected at once, and you switch between them from the top bar or the sidebar's
+**Databases** list. On first start only the car dealership is connected. Use **Connect or manage** to connect the
+other built-in demo databases (build them first, see 1.7) or to add any PostgreSQL database by URI.
+
+- **Each database keeps its own work.** The URL names the database (`#/db/retail/analyst`), so each database has its
+  own conversation and results. Switching away and back finds them where you left them, and two browser tabs can
+  work on two databases at the same time.
+- **Approvals follow their database.** The Action Center lists pending changes from every database, each labelled
+  with its database. Approving one runs it on the database it was proposed for, whichever database you are viewing.
+  The audit log records the database of every entry and can be filtered by it.
+- **Databases added by URI** are tested before they are saved, stored encrypted, and never sent back to the browser.
+  Every query runs in a read-only transaction. Data changes are only possible if you also give a write URI, or
+  explicitly allow changes through the read URI.
+- **Not yet for every database:** the Overview dashboard and Insights & Forecasts still work only with the car
+  dealership. The AI Analyst and Data & Settings work with every database.
+
+The built-in list lives in `backend/app/builtin_connections.json`. The API is described at the top of
+`backend/app/api/main.py`: data routes are under `/api/db/{connection_id}/…`, and approvals, audit and reports
+are shared across databases.
 
 ---
 

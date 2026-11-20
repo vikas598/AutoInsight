@@ -7,6 +7,8 @@ Each line is a self-contained JSON object with everything you need to
 reconstruct what happened:
 
     - timestamp         ISO-8601 UTC
+    - connection_id     which database the write was for (entries written
+                        before this field existed belong to the dealership)
     - session_id        LangGraph thread id
     - user_query        the raw NL question
     - sql               the generated SQL
@@ -32,6 +34,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+from app.services.app_store import DEFAULT_CONNECTION_ID
 
 
 DEFAULT_LOG_PATH = Path(os.environ.get("AUDIT_LOG_PATH", "logs/audit.jsonl"))
@@ -59,10 +63,14 @@ class AuditLogger:
         executed: bool,
         approved_by: str | None = None,
         error: str | None = None,
+        connection_id: str | None = None,
     ) -> dict[str, Any]:
         """Write one audit record and return it (for inclusion in state)."""
+        from app.connections import current_connection_id
+
         entry = {
             "timestamp":     datetime.now(timezone.utc).isoformat(),
+            "connection_id": connection_id or current_connection_id(),
             "session_id":    session_id,
             "user_query":    user_query,
             "sql":           sql,
@@ -80,18 +88,24 @@ class AuditLogger:
             f.write(json.dumps(entry, default=str) + "\n")
         return entry
 
-    def tail(self, n: int = 20) -> list[dict[str, Any]]:
-        """Return the last `n` entries (newest first)."""
+    def tail(self, n: int = 20, connection_id: str | None = None) -> list[dict[str, Any]]:
+        """Return the last `n` entries (newest first), optionally for one database."""
         if not self.path.exists():
             return []
         with self.path.open("r", encoding="utf-8") as f:
             lines = f.readlines()
         out: list[dict[str, Any]] = []
-        for raw in reversed(lines[-n:]):
+        for raw in reversed(lines):
             try:
-                out.append(json.loads(raw))
+                entry = json.loads(raw)
             except json.JSONDecodeError:
                 continue
+            entry.setdefault("connection_id", DEFAULT_CONNECTION_ID)
+            if connection_id and entry["connection_id"] != connection_id:
+                continue
+            out.append(entry)
+            if len(out) >= n:
+                break
         return out
 
     def iterate(self) -> Iterator[dict[str, Any]]:
@@ -101,9 +115,11 @@ class AuditLogger:
         with self.path.open("r", encoding="utf-8") as f:
             for line in f:
                 try:
-                    yield json.loads(line)
+                    entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                entry.setdefault("connection_id", DEFAULT_CONNECTION_ID)
+                yield entry
 
 
 # Module-level singleton

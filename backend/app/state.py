@@ -20,6 +20,8 @@ from typing import Any, Literal, TypedDict
 
 from langchain_core.messages import BaseMessage
 
+from app.services.app_store import DEFAULT_CONNECTION_ID
+
 
 Intent = Literal[
     "sql_read",
@@ -95,6 +97,7 @@ class AutoInsightState(TypedDict, total=False):
     messages: list[BaseMessage]
     user_query: str
     session_id: str
+    connection_id: str                    # database this session works on (fixed per session)
 
     # ---- Router outputs ----
     intent: Intent | None
@@ -131,12 +134,13 @@ class AutoInsightState(TypedDict, total=False):
 # ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
-def new_state(user_query: str, session_id: str) -> AutoInsightState:
+def new_state(user_query: str, session_id: str, connection_id: str = DEFAULT_CONNECTION_ID) -> AutoInsightState:
     """Build a fresh state for a new user turn."""
     return AutoInsightState(
         messages=[],
         user_query=user_query,
         session_id=session_id,
+        connection_id=connection_id,
         intent=None,
         plan=[],
         current_step=0,

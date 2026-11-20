@@ -7,16 +7,29 @@ from __future__ import annotations
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from functools import wraps
+
 from app.agents import ml_agent_node, sql_agent_node, supervisor_node
 from app.agents.sql_agent import _handle_approval
+from app.connections import DEFAULT_CONNECTION_ID, use_connection
 from app.routing import route_after_agent, route_from_supervisor
 from app.state import AutoInsightState
 
+def _on_session_database(node):
+    """
+    Run a node against the database its session belongs to. The id travels
+    in the state (and so in the checkpoint), which means a paused write is
+    executed on the right database whichever page the approval comes from.
+    """
+    @wraps(node)
+    def run(state: AutoInsightState) -> dict:
+        with use_connection(state.get("connection_id") or DEFAULT_CONNECTION_ID):
+            return node(state)
+    return run
 
 def respond_node(state: AutoInsightState) -> dict:
     """Terminal node — the response is already in state."""
     return {"response": state.get("response") or "No response generated."}
-
 
 def wait_approval_node(state: AutoInsightState) -> dict:
     """
@@ -29,18 +42,16 @@ def wait_approval_node(state: AutoInsightState) -> dict:
         return _handle_approval(state)
     return {}
 
-
 def _after_wait_approval(_state: AutoInsightState) -> str:
     return "respond"
-
 
 def build_graph(checkpointer=None):
     workflow = StateGraph(AutoInsightState)
 
-    workflow.add_node("supervisor",    supervisor_node)
-    workflow.add_node("sql_agent",     sql_agent_node)
-    workflow.add_node("ml_agent",      ml_agent_node)
-    workflow.add_node("wait_approval", wait_approval_node)
+    workflow.add_node("supervisor",    _on_session_database(supervisor_node))
+    workflow.add_node("sql_agent", _on_session_database(sql_agent_node))
+    workflow.add_node("ml_agent",      _on_session_database(ml_agent_node))
+    workflow.add_node("wait_approval", _on_session_database(wait_approval_node))
     workflow.add_node("respond",       respond_node)
 
     workflow.add_edge(START, "supervisor")
@@ -89,5 +100,3 @@ def build_graph(checkpointer=None):
         interrupt_before=["wait_approval"],
     )
 
-
-graph = build_graph()

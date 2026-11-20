@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -245,7 +246,9 @@ def enrich_schema(schema: Schema, use_llm: bool = True) -> Schema:
         indent=2,
     )
 
-    prompt = ENRICHMENT_PROMPT.format(schema_json=schema_json)
+    from app.connections import for_current_database
+
+    prompt = for_current_database(ENRICHMENT_PROMPT).format(schema_json=schema_json)
 
     try:
         content = chat(
@@ -418,8 +421,9 @@ class SchemaService:
       * validate_references(sql)  — check tables/columns exist (for Safety Pipeline)
     """
 
-    def __init__(self, use_llm: bool = True):
+    def __init__(self, use_llm: bool = True, connection_id: str | None = None):
         self._use_llm = use_llm
+        self._connection_id = connection_id   # None: whichever connection is current
         self._cache: Schema | None = None
         self._cache_text: str | None = None
 
@@ -428,7 +432,7 @@ class SchemaService:
         if self._cache is not None and not force_refresh:
             return self._cache
 
-        engine = get_connection_manager().read_engine
+        engine = get_connection_manager(self._connection_id).read_engine
         schema = discover_schema(engine)
         schema = enrich_schema(schema, use_llm=self._use_llm)
 
@@ -508,12 +512,27 @@ class SchemaService:
         return (len(errors) == 0, errors)
 
 
-_schema_service: SchemaService | None = None
+_schema_services: dict[str, SchemaService] = {}
+_schema_services_lock = threading.Lock()
 
 
-def get_schema_service(use_llm: bool = True) -> SchemaService:
-    """Return the process-wide SchemaService singleton."""
-    global _schema_service
-    if _schema_service is None:
-        _schema_service = SchemaService(use_llm=use_llm)
-    return _schema_service
+def get_schema_service(use_llm: bool = True, connection_id: str | None = None) -> SchemaService:
+    """
+    The SchemaService of `connection_id` (default: the current connection).
+    Each database keeps its own cached schema; `use_llm` applies when it is
+    first created.
+    """
+    from app.connections import current_connection_id
+
+    cid = connection_id or current_connection_id()
+    with _schema_services_lock:
+        svc = _schema_services.get(cid)
+        if svc is None:
+            svc = _schema_services[cid] = SchemaService(use_llm=use_llm, connection_id=cid)
+        return svc
+
+
+def drop_schema_service(connection_id: str) -> None:
+    """Forget a database's cached schema (it was disconnected or removed)."""
+    with _schema_services_lock:
+        _schema_services.pop(connection_id, None)

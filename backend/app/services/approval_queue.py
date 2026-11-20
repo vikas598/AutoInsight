@@ -19,7 +19,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from app.services.app_store import checkpoint_thread_ids
+from app.services.app_store import DEFAULT_CONNECTION_ID, checkpoint_thread_ids
 
 WAIT_NODE = "wait_approval"
 
@@ -80,6 +80,8 @@ def list_pending(graph) -> list[dict[str, Any]]:
         a = p["assessment"]
         items.append({
             "session_id":  tid,
+            # Sessions from before databases had ids belong to the dealership
+            "connection_id": p["values"].get("connection_id") or DEFAULT_CONNECTION_ID,
             "proposed_at": p["snapshot"].created_at,
             "user_query":  p["values"].get("user_query", ""),
             "summary":     p["values"].get("response", ""),

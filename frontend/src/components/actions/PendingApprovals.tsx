@@ -8,7 +8,8 @@ import { ApprovalCard } from "../ApprovalCard";
 import { describeChange, riskBand } from "../../lib/actions";
 import { plural } from "../../lib/format";
 import type { ActionCenterState } from "../../hooks/useActionCenter";
-import type { Decision, PendingApproval } from "../../types";
+import type { Connection, Decision, PendingApproval } from "../../types";
+import { DbBadge } from "../db/DbBadge";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 const when = (iso: string | null) =>
@@ -16,11 +17,13 @@ const when = (iso: string | null) =>
 
 interface Props {
   state: ActionCenterState;
-  /** Session id of this tab's AI Analyst conversation, if any. */
-  analystSessionId: string | null;
+  /** Session ids of this tab's open AI Analyst conversations (one per database). */
+  analystSessionIds: ReadonlySet<string>;
+  /** Look up a database by id (null if unknown). */
+  dbOf: (id: string) => Connection | null;
 }
 
-export function PendingApprovals({ state, analystSessionId }: Props) {
+export function PendingApprovals({ state, analystSessionIds, dbOf }: Props) {
   const { pending, deciding } = state;
   const items = pending.status === "ready" ? pending.data : [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export function PendingApprovals({ state, analystSessionId }: Props) {
           <p className="mt-2 text-sm font-medium text-ink">Nothing is waiting for approval</p>
           <p className="mx-auto mt-1 max-w-md text-xs text-ink-muted">
             When a request in the AI Analyst would change data and needs review, it appears here.
-            Only proposals made since the server last started are tracked.
+            Proposals from every database are listed here, and kept when the server restarts.
           </p>
         </div>
       ) : (
@@ -81,10 +84,11 @@ export function PendingApprovals({ state, analystSessionId }: Props) {
                         {r.label} · {i.assessment.risk_score}
                       </span>
                     </span>
+                    <DbBadge connection={dbOf(i.connection_id)} fallback={i.connection_id} className="mt-1.5" />
                     {i.user_query && <span className="mt-1 block truncate text-xs text-ink-secondary">“{i.user_query}”</span>}
                     <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-2xs text-ink-muted">
                       <span>Proposed {when(i.proposed_at)}</span>
-                      {i.session_id === analystSessionId && (
+                      {analystSessionIds.has(i.session_id) && (
                         <span className="inline-flex items-center gap-1 font-medium text-primary">
                           <MessageSquare className="h-3 w-3" aria-hidden /> Your current AI Analyst conversation
                         </span>
@@ -101,7 +105,8 @@ export function PendingApprovals({ state, analystSessionId }: Props) {
               <ReviewPanel
                 key={selected.session_id}
                 item={selected}
-                fromAnalyst={selected.session_id === analystSessionId}
+                fromAnalyst={analystSessionIds.has(selected.session_id)}
+                db={dbOf(selected.connection_id)}
                 submitting={deciding?.sessionId === selected.session_id ? deciding.decision : null}
                 disabled={deciding !== null}
                 onDecide={(d) => state.decide(selected, d)}
@@ -116,13 +121,14 @@ export function PendingApprovals({ state, analystSessionId }: Props) {
 
 interface ReviewProps {
   item: PendingApproval;
+  db: Connection | null;
   fromAnalyst: boolean;
   submitting: Decision | null;
   disabled: boolean;
   onDecide: (d: Decision) => void;
 }
 
-function ReviewPanel({ item, fromAnalyst, submitting, disabled, onDecide }: ReviewProps) {
+function ReviewPanel({ item, db, fromAnalyst, submitting, disabled, onDecide }: ReviewProps) {
   const a = item.assessment;
   const [confirming, setConfirming] = useState(false);
   const [ack, setAck] = useState(false);
@@ -146,7 +152,8 @@ function ReviewPanel({ item, fromAnalyst, submitting, disabled, onDecide }: Revi
             Requested as: <q className="text-ink">{item.user_query}</q>
           </p>
         )}
-        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+        <dl className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
+          <div><dt className="sr-only">Database</dt><dd><DbBadge connection={db} fallback={item.connection_id} size="md" /></dd></div>
           <div><dt className="inline text-ink-muted">Proposed </dt><dd className="inline text-ink">{when(item.proposed_at)}</dd></div>
           <div>
             <dt className="inline text-ink-muted">Reference </dt>
@@ -158,6 +165,7 @@ function ReviewPanel({ item, fromAnalyst, submitting, disabled, onDecide }: Revi
 
       <ApprovalCard
         assessment={a}
+        databaseName={db?.name ?? item.connection_id}
         onDecide={request}
         submitting={submitting}
         disabled={disabled}
@@ -179,7 +187,8 @@ function ReviewPanel({ item, fromAnalyst, submitting, disabled, onDecide }: Revi
         } : undefined}
       >
         <p>
-          This runs the statement against the database and changes {plural(a.affected_rows, "row")} in{" "}
+          This runs the statement against the <strong className="text-ink">{db?.name ?? item.connection_id}</strong> database
+          and changes {plural(a.affected_rows, "row")} in{" "}
           <code className="font-mono text-ink">{a.target_table}</code>. AutoInsight cannot undo it afterwards.
         </p>
         <p>The result — applied or failed — is shown once the server confirms it, and recorded in the audit log.</p>

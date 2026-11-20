@@ -2,6 +2,8 @@
 //
 // * Pending approvals come from GET /api/approvals/pending (read from the
 //   LangGraph checkpointer). Audit entries from GET /api/audit?limit=N.
+// * Covers every database. `dbFilter` narrows both lists to one database;
+//   null shows all. A decision always runs on the proposal's own database.
 // * Loaded each time the page is opened, on Refresh, and after a decision.
 //   No polling.
 // * Decisions go through POST /api/approve/{session_id}. When the proposal
@@ -29,12 +31,15 @@ interface Options {
   enabled: boolean;
   /** Decide via the AI Analyst when the session is its open proposal. */
   analystDecide: (sessionId: string, decision: Decision) => Promise<DecisionResult> | null;
+  /** Called after a decision, e.g. to refresh per-database pending counts. */
+  onDecided?: () => void;
 }
 
-export function useActionCenter({ enabled, analystDecide }: Options) {
+export function useActionCenter({ enabled, analystDecide, onDecided }: Options) {
   const [pending, setPending] = useState<Load<PendingApproval[]>>({ status: "idle" });
   const [audit, setAudit] = useState<Load<AuditEntry[]>>({ status: "idle" });
   const [limit, setLimit] = useState<AuditLimit>(50);
+  const [dbFilter, setDbFilter] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [deciding, setDeciding] = useState<{ sessionId: string; decision: Decision } | null>(null);
   const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
@@ -47,17 +52,17 @@ export function useActionCenter({ enabled, analystDecide }: Options) {
       prev.status === "ready" ? { ...prev, refreshing: true } : { status: "loading" };
 
     setPending(keep);
-    api.pendingApprovals(ctrl.signal)
+    api.pendingApprovals(dbFilter, ctrl.signal)
       .then((r) => setPending({ status: "ready", data: r.pending, refreshing: false }))
       .catch((e) => { if (!isAbort(e)) setPending({ status: "error", message: errorMessage(e) }); });
 
     setAudit(keep);
-    api.audit(limit, ctrl.signal)
+    api.audit(limit, dbFilter, ctrl.signal)
       .then((r) => setAudit({ status: "ready", data: r.entries, refreshing: false }))
       .catch((e) => { if (!isAbort(e)) setAudit({ status: "error", message: errorMessage(e) }); });
 
     return () => ctrl.abort();
-  }, [enabled, limit, reloadKey]);
+  }, [enabled, limit, dbFilter, reloadKey]);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -89,15 +94,16 @@ export function useActionCenter({ enabled, analystDecide }: Options) {
       decidingRef.current = false;
       setDeciding(null);
       refresh();                                        // queue + audit reflect the server
+      onDecided?.();
     }
-  }, [analystDecide, refresh]);
+  }, [analystDecide, refresh, onDecided]);
 
   const busy =
     pending.status === "loading" || audit.status === "loading" ||
     (pending.status === "ready" && pending.refreshing) || (audit.status === "ready" && audit.refreshing);
 
   return {
-    pending, audit, limit, setLimit, refresh, busy,
+    pending, audit, limit, setLimit, dbFilter, setDbFilter, refresh, busy,
     decide, deciding, feedback, dismissFeedback: () => setFeedback(null),
   };
 }

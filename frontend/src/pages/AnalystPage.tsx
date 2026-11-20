@@ -9,6 +9,7 @@ import { ChatInput } from "../components/ChatInput";
 import { MessageBubble } from "../components/MessageBubble";
 import { WelcomeState } from "../components/WelcomeState";
 import { Button } from "../components/ui/Button";
+import type { AnalystGuide } from "../analystPrompts";
 import type { AnalystSession } from "../hooks/useAnalystSession";
 import { plural } from "../lib/format";
 
@@ -17,7 +18,15 @@ const NEAR_BOTTOM_PX = 160;
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
-export function AnalystPage({ session }: { session: AnalystSession }) {
+interface PageProps {
+  session: AnalystSession;
+  guide: AnalystGuide;
+  /** Name of the database this conversation works on. */
+  dbName: string;
+  writesEnabled: boolean;
+}
+
+export function AnalystPage({ session, guide, dbName, writesEnabled }: PageProps) {
   const {
     messages, inFlight, busy, pendingApproval, approvalError,
     draft, setDraft, send, decide,
@@ -63,7 +72,7 @@ export function AnalystPage({ session }: { session: AnalystSession }) {
       <div ref={scrollRef} onScroll={onScroll} className="chat-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 pb-8 pt-6 sm:px-6">
           {empty && !busy ? (
-            <WelcomeState onAsk={send} disabled={busy} />
+            <WelcomeState onAsk={send} disabled={busy} guide={guide} writesEnabled={writesEnabled} />
           ) : (
             <ol className="space-y-8" aria-label="Conversation">
               {messages.map((m) => (
@@ -73,6 +82,7 @@ export function AnalystPage({ session }: { session: AnalystSession }) {
                     approval={pendingApproval?.id === m.id && pendingApproval.response.assessment ? (
                       <ApprovalCard
                         assessment={pendingApproval.response.assessment}
+                        databaseName={dbName}
                         onDecide={decide}
                         submitting={inFlight?.kind === "decision" ? inFlight.decision : null}
                         disabled={busy}
@@ -100,6 +110,8 @@ export function AnalystPage({ session }: { session: AnalystSession }) {
         busy={busy}
         awaitingApproval={pendingApproval !== null}
         showSuggestions={!empty}
+        suggestions={guide.prompts}
+        about={guide.about}
       />
     </div>
   );

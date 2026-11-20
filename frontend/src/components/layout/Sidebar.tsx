@@ -1,9 +1,12 @@
 // Sidebar — navy primary navigation. Persistent on desktop (lg+); rendered
 // inside a drawer by AppShell on smaller screens.
 
-import { Gauge, X } from "lucide-react";
+import { Gauge, Settings2, X } from "lucide-react";
 import type { BackendStatus } from "../../hooks/useBackendHealth";
+import { hrefFor } from "../../hooks/useHashRoute";
+import { dbColor } from "../../lib/connections";
 import { NAV_ITEMS, type RouteId } from "../../navigation";
+import type { Connection } from "../../types";
 
 interface Props {
   active: RouteId;
@@ -13,6 +16,12 @@ interface Props {
   onHome: () => void;
   /** Only passed when shown as a mobile drawer. */
   onClose?: () => void;
+  /** The database the app is showing. */
+  dbId: string;
+  /** Connected databases, in list order. */
+  databases: Connection[];
+  onSwitchDb: (id: string) => void;
+  onManageDbs: () => void;
 }
 
 const STATUS_LABEL: Record<BackendStatus, string> = {
@@ -27,7 +36,7 @@ const STATUS_DOT: Record<BackendStatus, string> = {
   offline:  "bg-danger",
 };
 
-export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose }: Props) {
+export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose, dbId, databases, onSwitchDb, onManageDbs }: Props) {
   return (
     <div className="flex h-full w-sidebar flex-col bg-navy-950 text-navy-100">
       {/* Brand */}
@@ -43,7 +52,7 @@ export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose }: 
           </div>
           <div className="leading-tight">
             <div className="font-display text-[0.9375rem] font-semibold tracking-tight text-white">AutoInsight</div>
-            <div className="text-2xs text-navy-300">Dealership intelligence</div>
+            <div className="text-2xs text-navy-300">Data intelligence</div>
           </div>
         </a>
         {onClose && (
@@ -66,7 +75,7 @@ export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose }: 
             return (
               <li key={id}>
                 <a
-                  href={`#/${id}`}
+                  href={hrefFor(id, dbId)}
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate(id);
@@ -91,6 +100,48 @@ export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose }: 
             );
           })}
         </ul>
+
+        {/* Connected databases */}
+        <div className="mt-6">
+          <p className="px-3 text-2xs font-semibold uppercase tracking-wider text-navy-300">Databases</p>
+          <ul className="mt-2 space-y-0.5">
+            {databases.map((c) => {
+              const isActive = c.id === dbId;
+              return (
+                <li key={c.id}>
+                  <a
+                    href={hrefFor(active, c.id)}
+                    onClick={(e) => { e.preventDefault(); onSwitchDb(c.id); }}
+                    aria-current={isActive ? "true" : undefined}
+                    className={`focus-ring-navy flex items-center gap-2.5 rounded-control px-3 py-2 text-sm transition-colors ${
+                      isActive ? "bg-navy-900 font-medium text-white" : "text-navy-300 hover:bg-navy-900 hover:text-white"
+                    }`}
+                  >
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dbColor(c) }} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    {!!c.pending_approvals && (
+                      <span
+                        className="rounded-full bg-warning px-1.5 text-2xs font-semibold text-navy-950"
+                        title={`${c.pending_approvals} change${c.pending_approvals === 1 ? "" : "s"} awaiting approval`}
+                      >
+                        {c.pending_approvals}
+                        <span className="sr-only"> awaiting approval</span>
+                      </span>
+                    )}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            onClick={onManageDbs}
+            className="focus-ring-navy mt-1 flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-xs text-navy-300 hover:bg-navy-900 hover:text-white"
+          >
+            <Settings2 className="h-4 w-4 shrink-0" aria-hidden />
+            Connect or manage…
+          </button>
+        </div>
       </nav>
 
       {/* Backend status */}

@@ -69,7 +69,7 @@ def pending_ids() -> list[str]:
 
 
 def propose(question: str) -> dict:
-    r = client.post("/api/chat", json={"session_id": None, "user_query": question})
+    r = client.post("/api/db/dealership/chat", json={"session_id": None, "user_query": question})
     assert r.status_code == 200, r.text
     return r.json()
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 
+from app.connections import current_connection_id, get_registry
 from app.llm import chat, is_llm_available
 from app.services.ml_data_fetcher import (
     fetch_customer_features,
@@ -33,7 +34,7 @@ from app.services.ml_service import (
     run_clustering,
     run_forecast,
 )
-from app.state import AutoInsightState
+from app.state import MAX_RETRIES, AutoInsightState
 
 
 # ===========================================================================
@@ -104,6 +105,13 @@ First bullet: how many sales were flagged. Next: what makes the top offenders un
 def ml_agent_node(state: AutoInsightState) -> dict:
     """Dispatch on intent."""
     intent = state.get("intent")
+
+    # The analyses below read dealership tables; other databases get them later
+    info = get_registry().get(current_connection_id())
+    if "insights" not in info.features:
+        msg = (f"Forecasts, customer segments and anomaly checks aren't set up for "
+               f"the {info.name} database yet. You can still ask questions about its data.")
+        return {"error": msg, "retry_count": MAX_RETRIES, "response": msg}
 
     if intent == "ml_forecast":
         return _handle_forecast(state)

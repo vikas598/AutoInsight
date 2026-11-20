@@ -7,7 +7,8 @@ import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, CircleX, Search, S
 import { explainFactor, outcomeOf, type OutcomeGroup } from "../../lib/actions";
 import { plural } from "../../lib/format";
 import { AUDIT_LIMITS, type ActionCenterState, type AuditLimit } from "../../hooks/useActionCenter";
-import type { AuditEntry } from "../../types";
+import type { AuditEntry, Connection } from "../../types";
+import { DbBadge } from "../db/DbBadge";
 
 const OUTCOME_ICON: Record<OutcomeGroup, { icon: typeof CircleCheck; tone: string }> = {
   executed: { icon: CircleCheck, tone: "text-success" },
@@ -32,7 +33,7 @@ const when = (iso: string) => {
 
 const selectCls = "focus-ring h-9 rounded-control border border-line-strong bg-surface px-2.5 pr-8 text-sm text-ink";
 
-export function AuditLog({ state }: { state: ActionCenterState }) {
+export function AuditLog({ state, dbOf }: { state: ActionCenterState; dbOf: (id: string) => Connection | null }) {
   const { audit, limit, setLimit } = state;
   const entries = audit.status === "ready" ? audit.data : [];
 
@@ -121,6 +122,7 @@ export function AuditLog({ state }: { state: ActionCenterState }) {
                 <tr>
                   <th scope="col" className="w-8 px-3 py-2.5"><span className="sr-only">Details</span></th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-semibold">When</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Database</th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Change</th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Outcome</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Rows changed</th>
@@ -129,7 +131,7 @@ export function AuditLog({ state }: { state: ActionCenterState }) {
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={6} className="px-5 py-6 text-center text-sm text-ink-muted">No entries match these filters.</td></tr>
+                  <tr><td colSpan={7} className="px-5 py-6 text-center text-sm text-ink-muted">No entries match these filters.</td></tr>
                 )}
                 {rows.map(({ e, i, o }) => {
                   const { icon: Icon, tone } = OUTCOME_ICON[o.group];
@@ -149,6 +151,9 @@ export function AuditLog({ state }: { state: ActionCenterState }) {
                           </button>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-ink-secondary">{when(e.timestamp)}</td>
+                        <td className="max-w-[10rem] px-3 py-2.5">
+                          <DbBadge connection={dbOf(e.connection_id)} fallback={e.connection_id} />
+                        </td>
                         <td className="min-w-[14rem] px-3 py-2.5">
                           <div className="text-ink"><span className="font-mono text-xs font-semibold">{e.operation}</span> on <span className="font-mono text-xs">{e.target_table}</span></div>
                           <div className="max-w-[28rem] truncate text-xs text-ink-muted" title={e.user_query}>“{e.user_query}”</div>
@@ -166,7 +171,7 @@ export function AuditLog({ state }: { state: ActionCenterState }) {
                       {expanded && (
                         <tr className="bg-surface-sunken/50">
                           <td />
-                          <td colSpan={5} className="px-3 pb-4 pt-1">
+                          <td colSpan={6} className="px-3 pb-4 pt-1">
                             {/* On narrow screens the table scrolls sideways; keep the
                                 details pinned to the visible width instead */}
                             <div className="sticky left-3 max-w-[calc(100vw-5.5rem)] sm:static sm:max-w-none">

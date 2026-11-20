@@ -10,35 +10,53 @@ import { PageContainer } from "../components/layout/PageContainer";
 import { RichText } from "../components/RichText";
 import { Button } from "../components/ui/Button";
 import type { ActionCenterState, DecisionFeedback } from "../hooks/useActionCenter";
+import type { Connection } from "../types";
 import { outcomeOf, type OutcomeGroup } from "../lib/actions";
 import { plural } from "../lib/format";
 
 interface Props {
   state: ActionCenterState;
-  analystSessionId: string | null;
+  /** Session ids of this tab's open AI Analyst conversations. */
+  analystSessionIds: ReadonlySet<string>;
+  /** Every known database, for names and the filter. */
+  databases: Connection[];
 }
 
-export function ActionCenterPage({ state, analystSessionId }: Props) {
+export function ActionCenterPage({ state, analystSessionIds, databases }: Props) {
+  const dbOf = (id: string) => databases.find((c) => c.id === id) ?? null;
   return (
     <PageContainer>
       <div className="space-y-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-2xl text-sm text-ink-secondary">
-            Review data changes proposed by the AI Analyst before they run, and check what happened to past ones.
-            Every decision is executed by the server’s safety pipeline and written to the audit log.
+            Review data changes proposed by the AI Analyst on any database before they run, and check what happened to past ones.
+            Every decision is executed on its own database by the server’s safety pipeline and written to the audit log.
           </p>
-          <Button size="sm" icon={RefreshCw} onClick={state.refresh} disabled={state.busy} aria-label="Refresh Action Center">
-            {state.busy ? "Refreshing…" : "Refresh"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+              Database
+              <select
+                value={state.dbFilter ?? ""}
+                onChange={(e) => state.setDbFilter(e.target.value || null)}
+                className="focus-ring h-8 rounded-control border border-line-strong bg-surface px-2 text-xs text-ink"
+              >
+                <option value="">All databases</option>
+                {databases.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <Button size="sm" icon={RefreshCw} onClick={state.refresh} disabled={state.busy} aria-label="Refresh Action Center">
+              {state.busy ? "Refreshing…" : "Refresh"}
+            </Button>
+          </div>
         </header>
 
         <Summary state={state} />
 
         {state.feedback && <FeedbackBanner feedback={state.feedback} onDismiss={state.dismissFeedback} />}
 
-        <PendingApprovals state={state} analystSessionId={analystSessionId} />
+        <PendingApprovals state={state} analystSessionIds={analystSessionIds} dbOf={dbOf} />
 
-        <AuditLog state={state} />
+        <AuditLog state={state} dbOf={dbOf} />
       </div>
     </PageContainer>
   );
@@ -54,7 +72,7 @@ function Summary({ state }: { state: ActionCenterState }) {
   const n = audit.status === "ready" ? audit.data.length : 0;
 
   const tiles = [
-    ...(pending.status === "ready" ? [{ label: "Awaiting approval", value: pending.data.length, hint: "Since the server last started" }] : []),
+    ...(pending.status === "ready" ? [{ label: "Awaiting approval", value: pending.data.length, hint: state.dbFilter ? "On this database" : "On every database" }] : []),
     ...(audit.status === "ready" && n > 0 ? [
       { label: "Executed", value: groups.executed, hint: `In the latest ${plural(n, "audit entry", "audit entries")}` },
       { label: "Rejected", value: groups.rejected, hint: "Not executed" },

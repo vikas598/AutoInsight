@@ -6,11 +6,12 @@
 // select the options reliably; the response is still validated against the
 // analysis that was asked for.
 //
+// One instance per database, so each keeps its own run history.
 // History holds only runs made in this browser session (in memory). Nothing
 // is persisted server-side for listing, so nothing older is shown.
 
-import { useCallback, useState } from "react";
-import { api, errorMessage } from "../api";
+import { useCallback, useMemo, useState } from "react";
+import { dbApi, errorMessage } from "../api";
 import type { ChatResponse, MLResult } from "../types";
 
 export type AnalysisKind = "forecast" | "segments" | "anomalies";
@@ -66,7 +67,8 @@ function interpret(kind: AnalysisKind, res: ChatResponse): RunOutcome {
   return { status: "ok", response: res, ml };
 }
 
-export function useInsights() {
+export function useInsights(connectionId: string) {
+  const db = useMemo(() => dbApi(connectionId), [connectionId]);
   const [selected, setSelected] = useState<AnalysisKind>("forecast");
   const [forecastOptions, setForecastOptions] = useState<ForecastOptions>({ metric: "count", horizon: 3 });
   const [inFlight, setInFlight] = useState<{ kind: AnalysisKind; question: string } | null>(null);
@@ -85,7 +87,7 @@ export function useInsights() {
     try {
       // Fresh session per run: analyses stay independent of the AI Analyst
       // conversation and of each other.
-      outcome = interpret(kind, await api.chat(null, question));
+      outcome = interpret(kind, await db.chat(null, question));
     } catch (e) {
       outcome = { status: "failed", message: errorMessage(e) };
     }
@@ -96,7 +98,7 @@ export function useInsights() {
     setRuns((r) => [entry, ...r]);
     setViewing((v) => ({ ...v, [kind]: entry.id }));
     setInFlight(null);
-  }, [inFlight, selected, forecastOptions]);
+  }, [db, inFlight, selected, forecastOptions]);
 
   const show = useCallback((id: string) => {
     const r = runs.find((x) => x.id === id);

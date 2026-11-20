@@ -129,11 +129,11 @@ def main() -> int:
 
     from app.api.main import app
     client = TestClient(app)
-    r = client.get("/api/dashboard/overview")
-    check("GET /api/dashboard/overview -> 200", r.status_code == 200)
-    r = client.get("/api/dashboard/overview", params={"period": "2019"})
+    r = client.get("/api/db/dealership/dashboard/overview")
+    check("GET /api/db/dealership/dashboard/overview -> 200", r.status_code == 200)
+    r = client.get("/api/db/dealership/dashboard/overview", params={"period": "2019"})
     check("invalid period -> 400", r.status_code == 400, r.json().get("detail", ""))
-    r = client.get("/api/dashboard/overview", params={"period": "x" * 20})
+    r = client.get("/api/db/dealership/dashboard/overview", params={"period": "x" * 20})
     check("over-long period -> 422", r.status_code == 422)
 
     print("\n" + BAR)

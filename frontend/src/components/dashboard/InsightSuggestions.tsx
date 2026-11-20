@@ -3,7 +3,10 @@
 
 import { ArrowRight } from "lucide-react";
 import { Reveal } from "../ui/Reveal";
-import { SUGGESTED_PROMPTS } from "../../analystPrompts";
+import { analystGuide } from "../../analystPrompts";
+
+// The Overview exists only for the dealership so far (Phase 5 generalises it)
+const SUGGESTED_PROMPTS = analystGuide("dealership", "Car dealership").prompts;
 
 // The analyses most useful from an overview; same wording as the Analyst's
 // own suggestions so they behave identically

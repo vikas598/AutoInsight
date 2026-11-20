@@ -11,6 +11,8 @@ import type { Assessment, Decision } from "../types";
 
 interface Props {
   assessment: Assessment;
+  /** The database the change would be made on. */
+  databaseName: string;
   onDecide: (decision: Decision) => void;
   /** The decision currently being submitted, if any. */
   submitting: Decision | null;
@@ -25,7 +27,7 @@ const OPERATION_STYLE: Record<string, string> = {
   DELETE: "bg-danger-soft text-danger",
 };
 
-export function ApprovalCard({ assessment, onDecide, submitting, disabled, error }: Props) {
+export function ApprovalCard({ assessment, databaseName, onDecide, submitting, disabled, error }: Props) {
   const { operation, target_table, risk_score, risk_factors,
           preview_columns, preview_rows, affected_rows, sql } = assessment;
 
@@ -45,7 +47,7 @@ export function ApprovalCard({ assessment, onDecide, submitting, disabled, error
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
           <div>
             <p className="text-2xs font-semibold uppercase tracking-wider text-warning">
-              Proposed change · not yet executed
+              Proposed change on {databaseName} · not yet executed
             </p>
             <h3 id="approval-heading" className="mt-0.5 text-[0.9375rem] font-semibold text-ink">
               <span className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-xs ${OPERATION_STYLE[operation] ?? "bg-surface-sunken text-ink-secondary"}`}>

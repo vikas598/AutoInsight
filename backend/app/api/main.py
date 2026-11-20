@@ -4,18 +4,31 @@ AutoInsight — FastAPI application
 Thin HTTP layer over the LangGraph. All business logic lives in the agents
 and services; this file just translates HTTP ↔ graph state.
 
-Routes:
-    GET  /api/health                       — liveness check
-    GET  /api/schema                       — introspected schema (for UI)
-    GET  /api/audit?limit=N                — recent audit entries
-    GET  /api/dashboard/overview?period=P  — Overview dashboard aggregates
-    GET  /api/approvals/pending            — writes paused awaiting approval
-    GET  /api/schema/tables/{t}/preview    — first rows of one table (read-only)
-    GET  /api/system/status                — non-secret system & config status
-    POST /api/chat                         — send a query, get a response
-    POST /api/approve/{session_id}         — approve or reject a pending write
-    POST /api/report/{session_id}          — build a PDF of a session
-    GET  /api/download-report/{filename}   — download a built PDF
+Several databases can be connected at once. There is no server-wide
+"current database": every data route names its connection in the path,
+and a chat session stays tied to the database it started on.
+
+Connections:
+    GET    /api/connections                       — built-in + custom databases, pending counts
+    POST   /api/connections                       — add a database by URI (stored encrypted)
+    POST   /api/connections/{id}/connect          — connect (max MAX_CONNECTED at once)
+    POST   /api/connections/{id}/disconnect       — disconnect, closing its engines
+    DELETE /api/connections/{id}                  — remove a custom database
+
+Per database ({id} = connection id, e.g. dealership, retail):
+    GET  /api/db/{id}/schema                      — introspected schema
+    GET  /api/db/{id}/schema/tables/{t}/preview   — first rows of one table (read-only)
+    GET  /api/db/{id}/system/status               — non-secret system & config status
+    GET  /api/db/{id}/dashboard/overview?period=P — Overview aggregates (where available)
+    POST /api/db/{id}/chat                        — send a query, get a response
+
+Across databases:
+    GET  /api/health                              — liveness check
+    GET  /api/approvals/pending[?connection_id=]  — writes paused awaiting approval
+    POST /api/approve/{session_id}                — decide; runs on the session's database
+    GET  /api/audit?limit=N[&connection_id=]      — recent audit entries
+    POST /api/report/{session_id}                 — build a PDF of a session
+    GET  /api/download-report/{filename}          — download a built PDF
 
 Session continuity is via LangGraph's checkpointer — the session_id becomes
 the LangGraph thread_id, so multi-turn flows (query → approval → execute)
@@ -36,8 +49,19 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.connections import (
+    MAX_CONNECTED,
+    ConnectionFailed,
+    ConnectionInfo,
+    ConnectionLimitReached,
+    ConnectionProblem,
+    InvalidConnectionRequest,
+    UnknownConnection,
+    get_registry,
+    use_connection,
+)
 from app.graph import build_graph
-from app.services.app_store import get_checkpointer, get_session_history
+from app.services.app_store import DEFAULT_CONNECTION_ID, get_checkpointer, get_session_history
 from app.services.approval_queue import list_pending, pending_state, session_lock, thread_exists
 from app.services.audit_log import get_audit_logger
 from app.services.data_explorer_service import PREVIEW_MAX_ROWS, UnknownTable, system_status, table_preview
@@ -52,8 +76,8 @@ from app.state import new_state
 # ---------------------------------------------------------------------------
 app = FastAPI(
     title="AutoInsight API",
-    version="0.1.0",
-    description="Multi-agent conversational AI data analyst for automobile dealerships.",
+    version="0.2.0",
+    description="Multi-agent conversational AI data analyst for PostgreSQL databases.",
 )
 
 app.add_middleware(
@@ -90,6 +114,7 @@ class ApprovalRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     session_id: str
+    connection_id: str                     # the database this session works on
     status: str                            # "complete" | "needs_approval" | "error"
     intent: Optional[str] = None
     response: Optional[str] = None
@@ -101,19 +126,126 @@ class ChatResponse(BaseModel):
     error: Optional[str] = None
 
 
+class AddConnectionRequest(BaseModel):
+    name: str = Field(..., max_length=60, description="A name to show in the app.")
+    uri: str = Field(..., max_length=2000, description="PostgreSQL URI used for reads.")
+    write_uri: Optional[str] = Field(None, max_length=2000, description="Separate URI for approved writes.")
+    allow_writes: bool = Field(False, description="Allow approved writes through `uri` when no write_uri is given.")
+
+
+class PendingApproval(BaseModel):
+    session_id: str
+    connection_id: str
+    proposed_at: Optional[str] = None
+    user_query: str = ""
+    summary: str = ""
+    assessment: dict
+
+
+class PendingApprovalsResponse(BaseModel):
+    pending: list[PendingApproval]
+    count: int
+
+
 # ---------------------------------------------------------------------------
-# Routes
+# Connection helpers
+# ---------------------------------------------------------------------------
+_PROBLEM_STATUS: dict[type, int] = {
+    UnknownConnection: 404,
+    ConnectionLimitReached: 409,
+    InvalidConnectionRequest: 400,
+    ConnectionFailed: 503,
+}
+
+
+def _problem(e: ConnectionProblem) -> HTTPException:
+    return HTTPException(status_code=_PROBLEM_STATUS.get(type(e), 400), detail=str(e))
+
+
+def _connected(connection_id: str) -> ConnectionInfo:
+    """The database a data route names. It must be connected."""
+    try:
+        info = get_registry().get(connection_id)
+    except ConnectionProblem as e:
+        raise _problem(e)
+    if not info.connected:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The {info.name} database is not connected. Connect it to use it.",
+        )
+    return info
+
+
+# ---------------------------------------------------------------------------
+# Routes — health and connections
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "service": "autoinsight"}
 
 
-@app.get("/api/schema")
-def api_schema() -> dict:
-    """Return the introspected schema for the connection form / explorer."""
-    svc = get_schema_service()
-    schema = svc.get_schema()
+@app.get("/api/connections")
+def api_connections() -> dict:
+    """Every known database (built-in and custom) with its pending-approval count."""
+    pending: dict[str, int] = {}
+    for item in list_pending(graph):
+        pending[item["connection_id"]] = pending.get(item["connection_id"], 0) + 1
+    try:
+        conns = get_registry().list()
+    except ConnectionProblem as e:
+        raise _problem(e)
+    return {
+        "connections": [{**c.public(), "pending_approvals": pending.get(c.id, 0)} for c in conns],
+        "max_connected": MAX_CONNECTED,
+    }
+
+
+@app.post("/api/connections", status_code=201)
+def api_add_connection(req: AddConnectionRequest) -> dict:
+    """Add a database by URI. It is tested first; the URI is stored encrypted and never returned."""
+    try:
+        return get_registry().add_custom(req.name, req.uri, req.write_uri, req.allow_writes).public()
+    except ConnectionProblem as e:
+        # A failed test here is a problem with what was entered, not a server fault
+        raise HTTPException(status_code=409 if isinstance(e, ConnectionLimitReached) else 400, detail=str(e))
+
+
+@app.post("/api/connections/{connection_id}/connect")
+def api_connect(connection_id: str) -> dict:
+    try:
+        return get_registry().connect(connection_id).public()
+    except ConnectionProblem as e:
+        raise _problem(e)
+
+
+@app.post("/api/connections/{connection_id}/disconnect")
+def api_disconnect(connection_id: str) -> dict:
+    try:
+        return get_registry().disconnect(connection_id).public()
+    except ConnectionProblem as e:
+        raise _problem(e)
+
+
+@app.delete("/api/connections/{connection_id}", status_code=204)
+def api_remove_connection(connection_id: str) -> None:
+    try:
+        get_registry().remove_custom(connection_id)
+    except ConnectionProblem as e:
+        raise _problem(e)
+
+
+# ---------------------------------------------------------------------------
+# Routes — per database
+# ---------------------------------------------------------------------------
+@app.get("/api/db/{connection_id}/schema")
+def api_schema(connection_id: str) -> dict:
+    """Return the introspected schema for the explorer."""
+    _connected(connection_id)
+    with use_connection(connection_id):
+        try:
+            schema = get_schema_service().get_schema()
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="The database is unavailable.")
     return {
         "table_count": schema.table_count,
         "total_rows":  schema.total_rows,
@@ -145,35 +277,36 @@ def api_schema() -> dict:
     }
 
 
-@app.get("/api/schema/tables/{table}/preview")
+@app.get("/api/db/{connection_id}/schema/tables/{table}/preview")
 def api_table_preview(
+    connection_id: str,
     table: str,
     limit: int = Query(10, ge=1, le=PREVIEW_MAX_ROWS),
 ) -> dict:
     """First rows of one discovered table, on the read-only role. Contact fields withheld."""
-    try:
-        return table_preview(table, limit)
-    except UnknownTable:
-        raise HTTPException(status_code=404, detail="Unknown table.")
-    except SQLAlchemyError:
-        raise HTTPException(status_code=503, detail="The database is unavailable.")
+    _connected(connection_id)
+    with use_connection(connection_id):
+        try:
+            return table_preview(table, limit)
+        except UnknownTable:
+            raise HTTPException(status_code=404, detail="Unknown table.")
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="The database is unavailable.")
 
 
-@app.get("/api/system/status")
-def api_system_status() -> dict:
+@app.get("/api/db/{connection_id}/system/status")
+def api_system_status(connection_id: str) -> dict:
     """Non-secret status: reachability, roles, models in use, approval settings."""
-    return system_status(app_name=app.title, app_version=app.version, checkpointer=graph.checkpointer)
+    info = _connected(connection_id)
+    with use_connection(connection_id):
+        status = system_status(app_name=app.title, app_version=app.version, checkpointer=graph.checkpointer)
+    status["connection"] = info.public()
+    return status
 
 
-@app.get("/api/audit")
-def api_audit(limit: int = 20) -> dict:
-    """Return the most recent write-path audit entries."""
-    entries = get_audit_logger().tail(min(max(1, limit), 200))
-    return {"entries": entries, "count": len(entries)}
-
-
-@app.get("/api/dashboard/overview")
+@app.get("/api/db/{connection_id}/dashboard/overview")
 def api_dashboard_overview(
+    connection_id: str,
     period: Optional[str] = Query(
         None,
         max_length=8,
@@ -181,33 +314,76 @@ def api_dashboard_overview(
     ),
 ) -> dict:
     """Read-only, deterministic aggregates for the Overview dashboard."""
-    try:
-        return get_overview(period)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except SQLAlchemyError:
-        raise HTTPException(status_code=503, detail="The database is unavailable.")
+    info = _connected(connection_id)
+    if "overview" not in info.features:
+        raise HTTPException(
+            status_code=501,
+            detail=f"The Overview dashboard isn't set up for the {info.name} database yet. "
+                   "You can explore its data in the AI Analyst and on the Data & Settings page.",
+        )
+    with use_connection(connection_id):
+        try:
+            return get_overview(period)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="The database is unavailable.")
 
 
-@app.post("/api/chat", response_model=ChatResponse)
-def api_chat(req: ChatRequest) -> ChatResponse:
-    """Send a user query to the agent pipeline."""
+@app.post("/api/db/{connection_id}/chat", response_model=ChatResponse)
+def api_chat(connection_id: str, req: ChatRequest) -> ChatResponse:
+    """Send a user query to the agent pipeline, against one database."""
+    _connected(connection_id)
     session_id = req.session_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": session_id}}
 
-    state = new_state(user_query=req.user_query, session_id=session_id)
+    if req.session_id:
+        existing = graph.get_state(config).values or {}
+        # A session belongs to the database it started on
+        owner = existing.get("connection_id") or (DEFAULT_CONNECTION_ID if existing else None)
+        if owner and owner != connection_id:
+            raise HTTPException(
+                status_code=409,
+                detail="This conversation belongs to another database. Start a new conversation here.",
+            )
+        # A new turn would discard a paused write without deciding it
+        if pending_state(graph, session_id) is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="A change in this conversation is awaiting approval. Approve or reject it first.",
+            )
 
-    try:
-        final = graph.invoke(state, config=config)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Graph error: {e}")
+    state = new_state(user_query=req.user_query, session_id=session_id, connection_id=connection_id)
+
+    with use_connection(connection_id):
+        try:
+            final = graph.invoke(state, config=config)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Graph error: {e}")
 
     return _build_response(session_id, final)
 
 
+# ---------------------------------------------------------------------------
+# Routes — across databases
+# ---------------------------------------------------------------------------
+@app.get("/api/audit")
+def api_audit(
+    limit: int = 20,
+    connection_id: Optional[str] = Query(None, max_length=64, description="Only this database's entries."),
+) -> dict:
+    """Return the most recent write-path audit entries, newest first."""
+    entries = get_audit_logger().tail(min(max(1, limit), 200), connection_id=connection_id)
+    return {"entries": entries, "count": len(entries)}
+
+
 @app.post("/api/approve/{session_id}", response_model=ChatResponse)
 def api_approve(session_id: str, req: ApprovalRequest) -> ChatResponse:
-    """Post an approval decision for a paused write."""
+    """
+    Post an approval decision for a paused write. The write runs on the
+    database its session belongs to (carried in the checkpointed state), not
+    on whatever database the caller is looking at.
+    """
     if req.decision not in ("approved", "rejected"):
         raise HTTPException(
             status_code=400,
@@ -222,13 +398,15 @@ def api_approve(session_id: str, req: ApprovalRequest) -> ChatResponse:
     # the write again. The lock serialises concurrent decisions (e.g. the AI
     # Analyst and the Action Center) for the same session.
     with session_lock(session_id):
-        if pending_state(graph, session_id) is None:
+        paused = pending_state(graph, session_id)
+        if paused is None:
             if not thread_exists(graph, session_id):
                 raise HTTPException(status_code=404, detail="No conversation with this session id exists.")
             raise HTTPException(
                 status_code=409,
                 detail="No change is awaiting approval in this session. It may already have been decided.",
             )
+        connection_id = paused["values"].get("connection_id") or DEFAULT_CONNECTION_ID
 
         # as_node="supervisor" so the resume routes through sql_agent (where
         # _handle_approval lives) instead of auto-advancing to respond
@@ -241,48 +419,51 @@ def api_approve(session_id: str, req: ApprovalRequest) -> ChatResponse:
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"update_state error: {e}")
 
-        try:
-            final = graph.invoke(None, config=config)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Resume error: {e}")
+        with use_connection(connection_id):
+            try:
+                final = graph.invoke(None, config=config)
+            except Exception as e:
+                raise HTTPException(status_code=500, detail=f"Resume error: {e}")
 
     return _build_response(session_id, final)
 
 
-class PendingApproval(BaseModel):
-    session_id: str
-    proposed_at: Optional[str] = None
-    user_query: str = ""
-    summary: str = ""
-    assessment: dict
-
-
-class PendingApprovalsResponse(BaseModel):
-    pending: list[PendingApproval]
-    count: int
-
-
 @app.get("/api/approvals/pending", response_model=PendingApprovalsResponse)
-def api_pending_approvals() -> PendingApprovalsResponse:
+def api_pending_approvals(
+    connection_id: Optional[str] = Query(None, max_length=64, description="Only this database's approvals."),
+) -> PendingApprovalsResponse:
     """
     Writes currently paused for a human decision, read directly from the
     LangGraph checkpointer (no separate store). The checkpointer is persistent,
     so paused writes are still listed — and can be decided — after a restart.
+    Each item names the database it would change.
     """
-    items = [PendingApproval(**i) for i in list_pending(graph)]
+    items = [
+        PendingApproval(**i) for i in list_pending(graph)
+        if connection_id is None or i["connection_id"] == connection_id
+    ]
     return PendingApprovalsResponse(pending=items, count=len(items))
 
 
 @app.post("/api/report/{session_id}")
 def api_report(session_id: str) -> dict:
-    """Build a PDF of the session so far."""
-    entries = get_session_history().get(session_id)
+    """Build a PDF of the session so far, titled with its database."""
+    history = get_session_history()
+    entries = history.get(session_id)
     if not entries:
         raise HTTPException(status_code=404, detail="No history for this session")
 
+    connection_id = history.connection_of(session_id) or DEFAULT_CONNECTION_ID
+    try:
+        db_name = get_registry().get(connection_id).name
+    except ConnectionProblem:
+        db_name = connection_id
+
     viz = get_visualization_service()
     filename = f"report-{session_id[:8]}.pdf"
-    path = viz.build_pdf_report(entries, Path("reports") / filename)
+    path = viz.build_pdf_report(
+        entries, Path("reports") / filename, title=f"AutoInsight — Session Report ({db_name})",
+    )
     return {
         "filename": path.name,
         "url":      f"/api/download-report/{path.name}",
@@ -314,6 +495,7 @@ def _build_response(session_id: str, state: dict) -> ChatResponse:
     """Turn a LangGraph final state into a ChatResponse + record history."""
     viz = get_visualization_service()
     chart_config = viz.generate_chart_config(state)
+    connection_id = state.get("connection_id") or DEFAULT_CONNECTION_ID
 
     requires_approval = bool(state.get("requires_approval"))
     approval_status = state.get("approval_status")
@@ -334,10 +516,11 @@ def _build_response(session_id: str, state: dict) -> ChatResponse:
         "sql_query":  state.get("sql_query", ""),
         "viz_config": chart_config,
         "row_count":  (state.get("query_result") or {}).get("row_count"),
-    })
+    }, connection_id=connection_id)
 
     return ChatResponse(
         session_id=session_id,
+        connection_id=connection_id,
         status=status,
         intent=state.get("intent"),
         response=state.get("response"),

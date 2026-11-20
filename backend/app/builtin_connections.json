@@ -1,0 +1,48 @@
+{
+  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'features' lists the dataset-specific pages that work for it today.",
+  "connections": [
+    {
+      "id": "dealership",
+      "name": "Car dealership",
+      "database": "autoinsight",
+      "domain": "automotive",
+      "subject": "an automobile dealership",
+      "description": "Vehicles, sales, customers, leads, service jobs and expenses for an Indian car dealership.",
+      "color": "blue",
+      "features": [
+        "overview",
+        "insights"
+      ]
+    },
+    {
+      "id": "retail",
+      "name": "Retail store",
+      "database": "autoinsight_retail",
+      "domain": "retail",
+      "subject": "a multi-category retailer",
+      "description": "Stores, customers, products, inventory, orders and returns for a multi-category retailer.",
+      "color": "emerald",
+      "features": []
+    },
+    {
+      "id": "clinic",
+      "name": "Hospital / clinic",
+      "database": "autoinsight_clinic",
+      "domain": "healthcare",
+      "subject": "a multi-specialty hospital",
+      "description": "Departments, doctors, patients, appointments, treatments and invoices for a multi-specialty hospital.",
+      "color": "rose",
+      "features": []
+    },
+    {
+      "id": "markets",
+      "name": "Indian markets (synthetic)",
+      "database": "autoinsight_markets",
+      "domain": "finance",
+      "subject": "a stock-market research desk (synthetic Indian market data)",
+      "description": "Made-up NSE-style companies, an index, gold, silver, investors and trades. For demos only — not investment advice.",
+      "color": "amber",
+      "features": []
+    }
+  ]
+}

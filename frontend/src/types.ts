@@ -68,6 +68,8 @@ export type MLResult =
 
 export interface ChatResponse {
   session_id: string;
+  /** The database this conversation works on. */
+  connection_id: string;
   status: ChatStatus;
   intent: Intent | string | null;
   response: string | null;
@@ -161,6 +163,8 @@ export type AuditDecision = "auto_approved" | "approved" | "rejected" | "blocked
 
 export interface AuditEntry {
   timestamp: string;
+  /** Which database the write was for. */
+  connection_id: string;
   session_id: string;
   user_query: string;
   sql: string;
@@ -182,6 +186,8 @@ export interface AuditEntry {
 
 export interface PendingApproval {
   session_id: string;
+  /** The database the change would be made on. */
+  connection_id: string;
   proposed_at: string | null;
   user_query: string;
   summary: string;
@@ -238,6 +244,8 @@ export interface SystemStatus {
     type: string;
     reachable: boolean;
     separate_read_write_roles: boolean;
+    writes_enabled: boolean;
+    read_only_transactions: boolean;
     read_role_can_modify: boolean | null;
     error?: string;
   };
@@ -253,4 +261,38 @@ export interface SystemStatus {
     approval_store: string;
     approval_store_persistent: boolean;
   };
+  connection: Connection;
+}
+
+// ---------------------------------------------------------------------------
+// Connections — GET /api/connections (backend/app/connections.py)
+// Never contains credentials or host names.
+// ---------------------------------------------------------------------------
+
+/** Page-level features that only some databases support yet. */
+export type ConnectionFeature = "overview" | "insights";
+
+export interface Connection {
+  id: string;
+  name: string;
+  kind: "builtin" | "custom";
+  domain: string;
+  subject: string;
+  description: string;
+  /** Accent colour name (blue, emerald, rose, amber, slate). */
+  color: string;
+  features: ConnectionFeature[] | string[];
+  /** Database name only. */
+  database: string;
+  writes_enabled: boolean;
+  connected: boolean;
+  /** Only in GET /api/connections. */
+  pending_approvals?: number;
+}
+
+export interface NewConnection {
+  name: string;
+  uri: string;
+  write_uri?: string | null;
+  allow_writes?: boolean;
 }

@@ -24,13 +24,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "overview",
     label: "Overview",
     icon: LayoutDashboard,
-    description: "A clear view of your dealership’s performance",
+    description: "Key figures at a glance",
   },
   {
     id: "analyst",
     label: "AI Analyst",
     icon: Bot,
-    description: "Ask about sales, inventory, customers, leads and service",
+    description: "Ask questions about your data in plain language",
   },
   {
     id: "insights",
@@ -42,13 +42,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "actions",
     label: "Action Center",
     icon: ShieldCheck,
-    description: "Review AI-proposed data changes and their audit trail",
+    description: "Review AI-proposed data changes on every database, and their audit trail",
   },
   {
     id: "data",
     label: "Data & Settings",
     icon: Database,
-    description: "Explore the connected database and view system settings",
+    description: "Explore the database and view system settings",
   },
 ];
 

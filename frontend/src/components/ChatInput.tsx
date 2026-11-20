@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp } from "lucide-react";
-import { SUGGESTED_PROMPTS } from "../analystPrompts";
+import type { SuggestedPrompt } from "../analystPrompts";
 
 interface Props {
   value: string;
@@ -15,12 +15,16 @@ interface Props {
   /** A proposed change awaits a decision: input is disabled entirely. */
   awaitingApproval: boolean;
   showSuggestions: boolean;
+  /** The current database's suggested questions. */
+  suggestions: readonly SuggestedPrompt[];
+  /** Finishes "Ask about …" in the placeholder. */
+  about: string;
 }
 
 const MAX_HEIGHT_PX = 160;
 
 /** The full placeholder wraps (and clips) in a one-line input on phones. */
-function usePlaceholder() {
+function usePlaceholder(about: string) {
   const query = "(min-width: 640px)";
   const [wide, setWide] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
@@ -29,12 +33,12 @@ function usePlaceholder() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  return wide ? "Ask a question about your dealership data…" : "Ask about your dealership…";
+  return wide ? `Ask a question about ${about}…` : `Ask about ${about}…`;
 }
 
-export function ChatInput({ value, onChange, onSend, busy, awaitingApproval, showSuggestions }: Props) {
+export function ChatInput({ value, onChange, onSend, busy, awaitingApproval, showSuggestions, suggestions, about }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const placeholder = usePlaceholder();
+  const placeholder = usePlaceholder(about);
   const canSend = !busy && !awaitingApproval && value.trim().length > 0;
 
   // Grow with content up to MAX_HEIGHT_PX, then scroll inside. Re-measured
@@ -80,9 +84,9 @@ export function ChatInput({ value, onChange, onSend, busy, awaitingApproval, sho
   return (
     <div className="shrink-0 border-t border-line bg-surface/95 px-4 pb-4 pt-3 backdrop-blur sm:px-6">
       <div className="mx-auto max-w-3xl">
-        {showSuggestions && !awaitingApproval && (
+        {showSuggestions && !awaitingApproval && suggestions.length > 0 && (
           <div className="scrollbar-none -mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1 py-0.5" aria-label="Suggested questions" role="group">
-            {SUGGESTED_PROMPTS.map(({ question }) => (
+            {suggestions.map(({ question }) => (
               <button
                 key={question}
                 type="button"

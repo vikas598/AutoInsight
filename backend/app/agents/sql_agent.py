@@ -36,11 +36,13 @@ import json
 import sqlglot
 import sqlglot.expressions as exp
 
+from app.connections import for_current_database
+from app.db import get_connection_manager
 from app.llm import chat, is_llm_available
 from app.services.safety_pipeline import Assessment, get_safety_pipeline
 from app.services.schema_service import get_schema_service
 from app.services.sql_executor import SQLExecutionError, execute_read_query
-from app.state import AutoInsightState, QueryResult, WriteAssessment
+from app.state import MAX_RETRIES, AutoInsightState, QueryResult, WriteAssessment
 
 
 # ===========================================================================
@@ -201,6 +203,12 @@ def _handle_write(state: AutoInsightState) -> dict:
 
     if not user_query:
         return _fail(state, "No user query provided")
+
+    # A database connected without write access: say so instead of retrying
+    if not get_connection_manager().writes_enabled:
+        msg = ("This database is connected read-only, so I can't change its data. "
+               "To allow changes, reconnect it with a write URI.")
+        return {"error": msg, "retry_count": MAX_RETRIES, "response": msg}
 
     schema_svc = get_schema_service()
     schema_text = schema_svc.get_schema_text()
@@ -384,7 +392,7 @@ def _generate_sql(user_query: str, schema_text: str, system_template: str) -> st
     """Call the LLM to produce a SQL query (read or write)."""
     if not is_llm_available():
         raise RuntimeError("LLM not configured — set LLM_API_KEY in .env")
-    system = system_template.format(schema_text=schema_text)
+    system = for_current_database(system_template).format(schema_text=schema_text)
     content = chat(
         messages=[
             {"role": "system", "content": system},
@@ -462,7 +470,7 @@ def _narrate_read_result(user_query: str, result: QueryResult) -> str:
         reply = chat(
             messages=[{
                 "role": "user",
-                "content": READ_NARRATIVE_PROMPT.format(
+                "content": for_current_database(READ_NARRATIVE_PROMPT).format(
                     user_query=user_query, sql=result["executed_sql"],
                     row_count=result["row_count"],
                     truncated_note=truncated_note,
@@ -485,7 +493,7 @@ def _narrate_write_result(user_query: str, assessment: Assessment, affected_rows
         reply = chat(
             messages=[{
                 "role": "user",
-                "content": WRITE_NARRATIVE_PROMPT.format(
+                "content": for_current_database(WRITE_NARRATIVE_PROMPT).format(
                     user_query=user_query,
                     operation=assessment.operation,
                     target_table=assessment.target_table,

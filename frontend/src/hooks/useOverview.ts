@@ -8,8 +8,8 @@
 // * Changing the period aborts the in-flight request, so a slow response for
 //   an old period can never overwrite a newer one.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, dbApi, errorMessage } from "../api";
 import type { AuditEntry, OverviewResponse } from "../types";
 
 const AUDIT_LIMIT = 8;
@@ -22,7 +22,8 @@ export type Load<T> =
 
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
-export function useOverview(enabled: boolean, activityEnabled: boolean = enabled) {
+export function useOverview(connectionId: string, enabled: boolean, activityEnabled: boolean = enabled) {
+  const db = useMemo(() => dbApi(connectionId), [connectionId]);
   // The user's explicit choice; null = server default (latest year with sales)
   const [requested, setRequested] = useState<string | null>(null);
   const [overview, setOverview] = useState<Load<OverviewResponse>>({ status: "idle" });
@@ -41,7 +42,7 @@ export function useOverview(enabled: boolean, activityEnabled: boolean = enabled
     const ctrl = new AbortController();
     let done = false;
     setOverview((prev) => (prev.status === "ready" ? { ...prev, refreshing: true } : { status: "loading" }));
-    api.overview(requested, ctrl.signal)
+    db.overview(requested, ctrl.signal)
       .then((data) => setOverview({ status: "ready", data, refreshing: false }))
       .catch((e) => {
         if (isAbort(e)) return;
@@ -58,7 +59,7 @@ export function useOverview(enabled: boolean, activityEnabled: boolean = enabled
         if (loadedKey.current === key) loadedKey.current = null;
       }
     };
-  }, [enabled, requested, reloadKey]);
+  }, [db, enabled, requested, reloadKey]);
 
   // Audit activity doesn't depend on the period: first visit + Refresh only
   useEffect(() => {
@@ -68,7 +69,7 @@ export function useOverview(enabled: boolean, activityEnabled: boolean = enabled
     const ctrl = new AbortController();
     let done = false;
     setActivity((prev) => (prev.status === "ready" ? { ...prev, refreshing: true } : { status: "loading" }));
-    api.audit(AUDIT_LIMIT, ctrl.signal)
+    api.audit(AUDIT_LIMIT, connectionId, ctrl.signal)
       .then((res) => setActivity({ status: "ready", data: res.entries, refreshing: false }))
       .catch((e) => {
         if (isAbort(e)) return;
@@ -83,7 +84,7 @@ export function useOverview(enabled: boolean, activityEnabled: boolean = enabled
         if (activityKey.current === reloadKey) activityKey.current = null;
       }
     };
-  }, [activityEnabled, reloadKey]);
+  }, [activityEnabled, connectionId, reloadKey]);
 
   /** The period actually displayed (what the server answered with). */
   const shownPeriod = overview.status === "ready" ? overview.data.period?.id ?? null : requested;

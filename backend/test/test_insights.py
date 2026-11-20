@@ -1,7 +1,7 @@
 """
 AutoInsight — Test for the Insights & Forecasts API contract
 =============================================================
-Sends the three questions the Insights page uses through POST /api/chat
+Sends the three questions the Insights page uses through POST /api/db/dealership/chat
 (the real graph: Supervisor -> ML agent -> narration) and checks that:
 
   * each is routed to the intended ML intent,
@@ -55,7 +55,7 @@ def close(a, b, tol=1e-6) -> bool:
 
 
 def ask(q: str) -> dict:
-    r = client.post("/api/chat", json={"session_id": None, "user_query": q})
+    r = client.post("/api/db/dealership/chat", json={"session_id": None, "user_query": q})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -136,7 +136,7 @@ def test_anomalies() -> None:
 
 
 def main() -> int:
-    print(BAR, "\nInsights & Forecasts - /api/chat ML contract\n", BAR, sep="")
+    print(BAR, "\nInsights & Forecasts - /api/db/dealership/chat ML contract\n", BAR, sep="")
     test_forecast("count", 3, "Forecast the number of sales for the next 3 months.")
     test_forecast("revenue", 6, "Forecast sales revenue for the next 6 months.")
     test_clusters()

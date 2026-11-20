@@ -2,8 +2,8 @@
 // the Data & Settings page. Schema and status load on first visit and on
 // Refresh (no polling); previews load only when asked for, per table.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, dbApi, errorMessage } from "../api";
 import type { SchemaResponse, SystemStatus, TablePreview } from "../types";
 import type { Load } from "./useOverview";
 
@@ -11,7 +11,8 @@ export const PREVIEW_LIMIT = 10;
 
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
-export function useDataSettings(enabled: boolean) {
+export function useDataSettings(connectionId: string, enabled: boolean) {
+  const db = useMemo(() => dbApi(connectionId), [connectionId]);
   const [schema, setSchema] = useState<Load<SchemaResponse>>({ status: "idle" });
   const [status, setStatus] = useState<Load<SystemStatus>>({ status: "idle" });
   const [health, setHealth] = useState<Load<{ status: string }>>({ status: "idle" });
@@ -32,13 +33,13 @@ export function useDataSettings(enabled: boolean) {
       prev.status === "ready" ? { ...prev, refreshing: true } : { status: "loading" };
 
     setSchema(keep);
-    api.schema(ctrl.signal)
+    db.schema(ctrl.signal)
       .then((data) => setSchema({ status: "ready", data, refreshing: false }))
       .catch((e) => { if (!isAbort(e)) setSchema({ status: "error", message: errorMessage(e) }); })
       .finally(settle);
 
     setStatus(keep);
-    api.systemStatus(ctrl.signal)
+    db.systemStatus(ctrl.signal)
       .then((data) => setStatus({ status: "ready", data, refreshing: false }))
       .catch((e) => { if (!isAbort(e)) setStatus({ status: "error", message: errorMessage(e) }); })
       .finally(settle);
@@ -55,7 +56,7 @@ export function useDataSettings(enabled: boolean) {
         if (loadedKey.current === reloadKey) loadedKey.current = null;
       }
     };
-  }, [enabled, reloadKey]);
+  }, [db, enabled, reloadKey]);
 
   const refresh = useCallback(() => {
     setPreviews({});                       // previews may be stale too
@@ -71,7 +72,7 @@ export function useDataSettings(enabled: boolean) {
     previewTable.current = table;
     previewInFlight.current = true;
     setPreviews((p) => ({ ...p, [table]: { status: "loading" } }));
-    api.tablePreview(table, PREVIEW_LIMIT, ctrl.signal)
+    db.tablePreview(table, PREVIEW_LIMIT, ctrl.signal)
       .then((data) => setPreviews((p) => ({ ...p, [table]: { status: "ready", data, refreshing: false } })))
       .catch((e) => {
         if (isAbort(e)) {
@@ -84,7 +85,7 @@ export function useDataSettings(enabled: boolean) {
         setPreviews((p) => ({ ...p, [table]: { status: "error", message: errorMessage(e) } }));
       })
       .finally(() => { if (previewCtrl.current === ctrl) previewInFlight.current = false; });
-  }, []);
+  }, [db]);
 
   const busy = schema.status === "loading" || status.status === "loading" ||
     (schema.status === "ready" && schema.refreshing) || (status.status === "ready" && status.refreshing);

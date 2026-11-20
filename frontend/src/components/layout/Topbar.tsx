@@ -1,16 +1,20 @@
 // Topbar — page title, description and page-specific actions.
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Menu } from "lucide-react";
 
 interface Props {
   title: string;
   description: string;
   actions?: ReactNode;
+  /** Database switcher, shown before the actions. */
+  switcher?: ReactNode;
+  /** Element pages can portal their own topbar controls into. */
+  slotRef?: Ref<HTMLDivElement>;
   onOpenNav: () => void;
 }
 
-export function Topbar({ title, description, actions, onOpenNav }: Props) {
+export function Topbar({ title, description, actions, switcher, slotRef, onOpenNav }: Props) {
   return (
     <header className="flex h-topbar shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
       <button
@@ -27,7 +31,9 @@ export function Topbar({ title, description, actions, onOpenNav }: Props) {
         <p className="hidden truncate text-xs text-ink-muted sm:block">{description}</p>
       </div>
 
+      <div ref={slotRef} className="flex shrink-0 items-center gap-2 empty:hidden" />
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {switcher}
     </header>
   );
 }

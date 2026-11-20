@@ -98,7 +98,12 @@ def system_status(*, app_name: str, app_version: str, checkpointer: Any) -> dict
         "type": _DB_LABELS.get(dialect, dialect),
         "reachable": False,
         # Compared, never returned: whether reads and writes use different roles
-        "separate_read_write_roles": read_engine.url.username != cm.write_engine.url.username,
+        "separate_read_write_roles": (
+            cm.writes_enabled and read_engine.url.username != cm.write_engine.url.username
+        ),
+        "writes_enabled": cm.writes_enabled,
+        # Every read transaction is opened READ ONLY (app/db.py)
+        "read_only_transactions": True,
         "read_role_can_modify": None,
     }
     try:

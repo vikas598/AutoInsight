@@ -2,30 +2,34 @@
 // submits a real request; nothing here is a pre-baked result.
 
 import { ArrowUpRight } from "lucide-react";
-import { DATA_COVERAGE, SUGGESTED_PROMPTS } from "../analystPrompts";
+import type { AnalystGuide } from "../analystPrompts";
 
 interface Props {
   onAsk: (question: string) => void;
   disabled: boolean;
+  guide: AnalystGuide;
+  /** Whether data changes are possible on this database. */
+  writesEnabled: boolean;
 }
 
-export function WelcomeState({ onAsk, disabled }: Props) {
+export function WelcomeState({ onAsk, disabled, guide, writesEnabled }: Props) {
   return (
     <section aria-labelledby="welcome-heading" className="stagger mx-auto max-w-3xl py-6 sm:py-10">
       <p className="eyebrow">AI Analyst</p>
       <h2 id="welcome-heading" className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-[1.75rem]">
-        What would you like to know about your dealership?
+        What would you like to know about {guide.about}?
       </h2>
       <p className="mt-2 max-w-2xl text-[0.9375rem] leading-relaxed text-ink-secondary">
-        Ask in plain language about sales, inventory, customers, leads and service — or request
-        forecasts, customer segments and anomaly checks. Proposed data changes always wait for
-        your approval.
+        {guide.blurb}{" "}
+        {writesEnabled
+          ? "Proposed data changes always pass safety checks, and risky ones wait for your approval."
+          : "This database is connected read-only, so data can't be changed."}
       </p>
-      <p className="mt-3 text-xs text-ink-muted">Records available: {DATA_COVERAGE}</p>
+      {guide.coverage && <p className="mt-3 text-xs text-ink-muted">Records available: {guide.coverage}</p>}
 
-      <h3 className="eyebrow mt-8">Try a question</h3>
+      {guide.prompts.length > 0 && <h3 className="eyebrow mt-8">Try a question</h3>}
       <ul className="stagger mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {SUGGESTED_PROMPTS.map(({ category, question, icon: Icon }) => (
+        {guide.prompts.map(({ category, question, icon: Icon }) => (
           <li key={question}>
             <button
               type="button"

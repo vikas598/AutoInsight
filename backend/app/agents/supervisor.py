@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 
+from app.connections import for_current_database
 from app.llm import chat, is_llm_available
 from app.state import AutoInsightState
 
@@ -130,7 +131,7 @@ def supervisor_node(state: AutoInsightState) -> dict:
     if is_llm_available():
         try:
             raw = chat(
-                messages=[{"role": "user", "content": CLASSIFY_PROMPT.format(query=query)}],
+                messages=[{"role": "user", "content": for_current_database(CLASSIFY_PROMPT).format(query=query)}],
                 temperature=0,
                 json_mode=True,
                 fast=True,                    # cheap + fast model
