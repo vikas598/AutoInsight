@@ -172,28 +172,49 @@ export interface MetricValue {
   previous: number | null;
 }
 
+/** One key figure on the Overview (backend/app/overview.py). */
+export interface OverviewKpi extends MetricValue {
+  id: string;
+  label: string;
+  unit: MeasureUnit;
+  /** A current snapshot, not tied to the reporting period (no comparison). */
+  snapshot: boolean;
+  caption?: string | null;
+}
+
 export interface OverviewResponse {
   generated_at: string;
-  data_extent: { first_sale_date: string; last_sale_date: string; total_sales: number } | null;
+  /** builtin: curated · generated: proposed by the LLM · derived: generic, from the schema */
+  source: "builtin" | "generated" | "derived";
+  problems: string[];
+  /** Range of the main date column; `noun` names its records ("orders"). */
+  data_extent: { first: string; last: string; total: number; noun: string } | null;
   periods: ReportingPeriod[];
   period: ReportingPeriod | null;
   comparison: ReportingPeriod | null;
   comparison_unavailable_reason: string | null;
-  kpis: {
-    total_revenue: MetricValue;
-    units_sold: MetricValue;
-    average_sale_value: MetricValue;
-    total_discount: MetricValue;
-    available_inventory: MetricValue;
-  };
-  monthly: { month: string; units: number; revenue: number }[];
-  top_models: { make: string; model: string; units: number; revenue: number }[];
-  inventory: {
+  kpis: OverviewKpi[];
+  trend: {
+    title: string;
+    series: { id: string; label: string; unit: MeasureUnit }[];
+    /** Every month of the period (zero-filled for counts and sums). */
+    months: ({ month: string } & Record<string, number | string | null>)[];
+  } | null;
+  breakdowns: {
+    id: string;
+    title: string;
+    group_label: string;
+    measures: { id: string; label: string; unit: MeasureUnit }[];
+    rows: ({ label: string } & Record<string, number | string | null>)[];
+  }[];
+  status: {
+    title: string;
+    caption?: string | null;
+    snapshot: boolean;
+    highlight?: string | null;
     total: number;
-    available: number;
-    allowed_statuses: string[];
-    by_status: { status: string; count: number }[];
-  };
+    rows: { status: string; count: number }[];
+  } | null;
 }
 
 // ---------------------------------------------------------------------------

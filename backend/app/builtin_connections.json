@@ -1,5 +1,5 @@
 {
-  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'features' lists the dataset-specific pages that work for it today (Insights work wherever profile.insights is valid; see app/insights.py). 'profile' tells the AI Analyst about the business (see app/profiles.py); databases added by URI get a generated one.",
+  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'profile' tells the AI Analyst about the business (app/profiles.py), with the specs of its Insights (app/insights.py) and Overview (app/overview.py). Databases added by URI get generated ones.",
   "connections": [
     {
       "id": "dealership",
@@ -9,9 +9,7 @@
       "subject": "an automobile dealership",
       "description": "Vehicles, sales, customers, leads, service jobs and expenses for an Indian car dealership.",
       "color": "blue",
-      "features": [
-        "overview"
-      ],
+      "features": [],
       "profile": {
         "audience": "a dealership manager",
         "about": "your dealership",
@@ -189,6 +187,107 @@
               "Which sales were made below the vehicle's cost price?",
               "List sales with a discount above 20% of the listed price."
             ]
+          }
+        },
+        "overview": {
+          "date": {
+            "table": "sales",
+            "column": "sale_date",
+            "noun": "sales"
+          },
+          "kpis": [
+            {
+              "id": "revenue",
+              "label": "Total revenue",
+              "unit": "money",
+              "agg": "sum",
+              "value": "sale_price",
+              "caption": "Sum of sale prices, net of discounts"
+            },
+            {
+              "id": "units",
+              "label": "Units sold",
+              "unit": "count",
+              "agg": "count",
+              "caption": "Number of recorded sales"
+            },
+            {
+              "id": "avg_sale",
+              "label": "Average sale value",
+              "unit": "money",
+              "agg": "avg",
+              "value": "sale_price",
+              "caption": "Total revenue ÷ units sold"
+            },
+            {
+              "id": "available",
+              "label": "Available inventory",
+              "unit": "count",
+              "agg": "count",
+              "table": "vehicles",
+              "snapshot": true,
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "eq",
+                  "value": "available"
+                }
+              ],
+              "caption": "Vehicles with status “available”"
+            }
+          ],
+          "trend": {
+            "title": "Sales trend",
+            "series": [
+              "revenue",
+              "units"
+            ]
+          },
+          "breakdowns": [
+            {
+              "id": "top_models",
+              "title": "Top-selling models",
+              "joins": [
+                {
+                  "table": "vehicles",
+                  "on": [
+                    [
+                      "vehicle_id",
+                      "id"
+                    ]
+                  ]
+                }
+              ],
+              "group_by": [
+                "vehicles.make",
+                "vehicles.model"
+              ],
+              "group_label": "Model",
+              "measures": [
+                {
+                  "id": "units",
+                  "label": "Units",
+                  "unit": "count",
+                  "agg": "count"
+                },
+                {
+                  "id": "revenue",
+                  "label": "Revenue",
+                  "unit": "money",
+                  "agg": "sum",
+                  "value": "sale_price"
+                }
+              ],
+              "sort": "units",
+              "limit": 10
+            }
+          ],
+          "status": {
+            "title": "Inventory by status",
+            "table": "vehicles",
+            "column": "status",
+            "highlight": "available",
+            "caption": "Current snapshot of all vehicle records"
           }
         }
       }
@@ -382,6 +481,196 @@
               "List orders with a discount above 40% of the order value.",
               "Which orders had the most items?"
             ]
+          }
+        },
+        "overview": {
+          "date": {
+            "table": "orders",
+            "column": "order_date",
+            "noun": "orders"
+          },
+          "kpis": [
+            {
+              "id": "revenue",
+              "label": "Revenue",
+              "unit": "money",
+              "agg": "sum",
+              "value": "total_amount",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled",
+                    "returned"
+                  ]
+                }
+              ],
+              "caption": "Order totals, excluding cancelled and returned orders"
+            },
+            {
+              "id": "orders",
+              "label": "Orders",
+              "unit": "count",
+              "agg": "count",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled"
+                  ]
+                }
+              ],
+              "caption": "Orders placed, excluding cancelled ones"
+            },
+            {
+              "id": "avg_order",
+              "label": "Average order value",
+              "unit": "money",
+              "agg": "avg",
+              "value": "total_amount",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled",
+                    "returned"
+                  ]
+                }
+              ],
+              "caption": "Revenue ÷ kept orders"
+            },
+            {
+              "id": "customers",
+              "label": "Customers who ordered",
+              "unit": "count",
+              "agg": "count_distinct",
+              "value": "customer_id",
+              "caption": "Distinct customers with an order in the period"
+            }
+          ],
+          "trend": {
+            "title": "Orders and revenue by month",
+            "series": [
+              "revenue",
+              "orders"
+            ]
+          },
+          "breakdowns": [
+            {
+              "id": "categories",
+              "title": "Revenue by category",
+              "table": "order_items",
+              "joins": [
+                {
+                  "table": "products",
+                  "on": [
+                    [
+                      "product_id",
+                      "id"
+                    ]
+                  ]
+                },
+                {
+                  "table": "orders",
+                  "on": [
+                    [
+                      "order_id",
+                      "id"
+                    ]
+                  ]
+                }
+              ],
+              "date_column": "orders.order_date",
+              "filters": [
+                {
+                  "column": "orders.status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled",
+                    "returned"
+                  ]
+                }
+              ],
+              "group_by": [
+                "products.category"
+              ],
+              "group_label": "Category",
+              "measures": [
+                {
+                  "id": "revenue",
+                  "label": "Revenue",
+                  "unit": "money",
+                  "agg": "sum",
+                  "value": "line_total"
+                },
+                {
+                  "id": "units",
+                  "label": "Units",
+                  "unit": "count",
+                  "agg": "sum",
+                  "value": "quantity"
+                }
+              ],
+              "sort": "revenue",
+              "limit": 8
+            },
+            {
+              "id": "stores",
+              "title": "Sales by store",
+              "joins": [
+                {
+                  "table": "stores",
+                  "on": [
+                    [
+                      "store_id",
+                      "id"
+                    ]
+                  ]
+                }
+              ],
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled",
+                    "returned"
+                  ]
+                }
+              ],
+              "group_by": [
+                "stores.name"
+              ],
+              "group_label": "Store",
+              "measures": [
+                {
+                  "id": "revenue",
+                  "label": "Revenue",
+                  "unit": "money",
+                  "agg": "sum",
+                  "value": "total_amount"
+                },
+                {
+                  "id": "orders",
+                  "label": "Orders",
+                  "unit": "count",
+                  "agg": "count"
+                }
+              ],
+              "sort": "revenue",
+              "limit": 12
+            }
+          ],
+          "status": {
+            "title": "Orders by status",
+            "table": "orders",
+            "column": "status",
+            "date_column": "order_date",
+            "highlight": "delivered",
+            "caption": "Orders placed in the period"
           }
         }
       }
@@ -581,6 +870,165 @@
               "List invoices where the discount is more than half the billed amount.",
               "Which invoices have the highest cost per treatment?"
             ]
+          }
+        },
+        "overview": {
+          "date": {
+            "table": "appointments",
+            "column": "appointment_date",
+            "noun": "appointments"
+          },
+          "kpis": [
+            {
+              "id": "appointments",
+              "label": "Appointments",
+              "unit": "count",
+              "agg": "count",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled"
+                  ]
+                }
+              ],
+              "caption": "Booked appointments, excluding cancelled ones"
+            },
+            {
+              "id": "billed",
+              "label": "Billed revenue",
+              "unit": "money",
+              "agg": "sum",
+              "value": "net_amount",
+              "table": "invoices",
+              "date_column": "invoice_date",
+              "caption": "Invoice amounts after discount and insurance"
+            },
+            {
+              "id": "no_show",
+              "label": "No-show rate",
+              "unit": "ratio",
+              "agg": "share",
+              "match": [
+                {
+                  "column": "status",
+                  "op": "eq",
+                  "value": "no_show"
+                }
+              ],
+              "caption": "Share of appointments marked no-show"
+            },
+            {
+              "id": "patients",
+              "label": "Patients seen",
+              "unit": "count",
+              "agg": "count_distinct",
+              "value": "patient_id",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "eq",
+                  "value": "completed"
+                }
+              ],
+              "caption": "Distinct patients with a completed visit"
+            }
+          ],
+          "trend": {
+            "title": "Appointments and billing by month",
+            "series": [
+              "appointments",
+              "billed"
+            ]
+          },
+          "breakdowns": [
+            {
+              "id": "departments",
+              "title": "Appointments by department",
+              "joins": [
+                {
+                  "table": "doctors",
+                  "on": [
+                    [
+                      "doctor_id",
+                      "id"
+                    ]
+                  ]
+                },
+                {
+                  "table": "departments",
+                  "on": [
+                    [
+                      "doctors.department_id",
+                      "id"
+                    ]
+                  ]
+                }
+              ],
+              "group_by": [
+                "departments.name"
+              ],
+              "group_label": "Department",
+              "measures": [
+                {
+                  "id": "appointments",
+                  "label": "Appointments",
+                  "unit": "count",
+                  "agg": "count"
+                },
+                {
+                  "id": "no_show",
+                  "label": "No-show rate",
+                  "unit": "ratio",
+                  "agg": "share",
+                  "match": [
+                    {
+                      "column": "status",
+                      "op": "eq",
+                      "value": "no_show"
+                    }
+                  ]
+                }
+              ],
+              "sort": "appointments",
+              "limit": 10
+            },
+            {
+              "id": "payment",
+              "title": "Billing by payment method",
+              "table": "invoices",
+              "date_column": "invoice_date",
+              "group_by": [
+                "payment_method"
+              ],
+              "group_label": "Payment method",
+              "measures": [
+                {
+                  "id": "billed",
+                  "label": "Billed",
+                  "unit": "money",
+                  "agg": "sum",
+                  "value": "net_amount"
+                },
+                {
+                  "id": "invoices",
+                  "label": "Invoices",
+                  "unit": "count",
+                  "agg": "count"
+                }
+              ],
+              "sort": "billed",
+              "limit": 6
+            }
+          ],
+          "status": {
+            "title": "Appointments by status",
+            "table": "appointments",
+            "column": "status",
+            "date_column": "appointment_date",
+            "highlight": "completed",
+            "caption": "Appointments in the period"
           }
         }
       }
@@ -797,6 +1245,155 @@
               "List trades whose price was more than 10% away from that day's closing price.",
               "Which trades had the highest brokerage?"
             ]
+          }
+        },
+        "overview": {
+          "date": {
+            "table": "trades",
+            "column": "trade_date",
+            "noun": "trades"
+          },
+          "kpis": [
+            {
+              "id": "value",
+              "label": "Value traded",
+              "unit": "money",
+              "agg": "sum",
+              "value": {
+                "mul": [
+                  "price",
+                  "quantity"
+                ]
+              },
+              "caption": "Price × quantity of every investor trade"
+            },
+            {
+              "id": "trades",
+              "label": "Trades",
+              "unit": "count",
+              "agg": "count",
+              "caption": "Buy and sell orders executed"
+            },
+            {
+              "id": "investors",
+              "label": "Active investors",
+              "unit": "count",
+              "agg": "count_distinct",
+              "value": "investor_id",
+              "caption": "Distinct investors who traded"
+            },
+            {
+              "id": "avg_trade",
+              "label": "Average trade size",
+              "unit": "money",
+              "agg": "avg",
+              "value": {
+                "mul": [
+                  "price",
+                  "quantity"
+                ]
+              },
+              "caption": "Value traded ÷ trades"
+            }
+          ],
+          "trend": {
+            "title": "Trading by month",
+            "series": [
+              "value",
+              "trades"
+            ]
+          },
+          "breakdowns": [
+            {
+              "id": "companies",
+              "title": "Most traded",
+              "joins": [
+                {
+                  "table": "instruments",
+                  "on": [
+                    [
+                      "instrument_id",
+                      "id"
+                    ]
+                  ]
+                }
+              ],
+              "group_by": [
+                "instruments.name"
+              ],
+              "group_label": "Instrument",
+              "measures": [
+                {
+                  "id": "value",
+                  "label": "Value traded",
+                  "unit": "money",
+                  "agg": "sum",
+                  "value": {
+                    "mul": [
+                      "price",
+                      "quantity"
+                    ]
+                  }
+                },
+                {
+                  "id": "trades",
+                  "label": "Trades",
+                  "unit": "count",
+                  "agg": "count"
+                }
+              ],
+              "sort": "value",
+              "limit": 10
+            },
+            {
+              "id": "risk",
+              "title": "Trading by risk profile",
+              "joins": [
+                {
+                  "table": "investors",
+                  "on": [
+                    [
+                      "investor_id",
+                      "id"
+                    ]
+                  ]
+                }
+              ],
+              "group_by": [
+                "investors.risk_profile"
+              ],
+              "group_label": "Risk profile",
+              "measures": [
+                {
+                  "id": "value",
+                  "label": "Value traded",
+                  "unit": "money",
+                  "agg": "sum",
+                  "value": {
+                    "mul": [
+                      "price",
+                      "quantity"
+                    ]
+                  }
+                },
+                {
+                  "id": "investors",
+                  "label": "Investors",
+                  "unit": "count",
+                  "agg": "count_distinct",
+                  "value": "investor_id"
+                }
+              ],
+              "sort": "value",
+              "limit": 5
+            }
+          ],
+          "status": {
+            "title": "Buys and sells",
+            "table": "trades",
+            "column": "side",
+            "date_column": "trade_date",
+            "caption": "Trades in the period"
           }
         }
       }

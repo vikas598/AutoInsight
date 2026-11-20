@@ -117,10 +117,11 @@ function Overview({ schema, status, dataset }: {
       value: schema ? formatValue(schema.total_rows, "count") : "…",
       hint: "Counted when the server first read the schema",
     },
-    dataset ? {
-      label: "Latest sale on record",
-      value: extent ? longDate(extent.last_sale_date) : "…",
-      hint: extent ? `Sales from ${longDate(extent.first_sale_date)} · historical data, not live` : "Loading",
+    dataset && dataset.overview.status !== "error" ? {
+      label: "Latest record",
+      value: extent ? longDate(extent.last) : dataset.overview.status === "ready" ? "—" : "…",
+      hint: extent ? `${extent.noun.charAt(0).toUpperCase()}${extent.noun.slice(1)} from ${longDate(extent.first)} · historical data, not live`
+        : dataset.overview.status === "ready" ? "No dated records" : "Loading",
     } : {
       label: "Access",
       value: db ? (db.writes_enabled ? "Read & approved changes" : "Read-only") : "…",

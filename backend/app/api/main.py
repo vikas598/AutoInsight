@@ -22,7 +22,7 @@ Per database ({id} = connection id, e.g. dealership, retail):
     GET  /api/db/{id}/profile                     — what the AI Analyst knows about it (app/profiles.py)
     GET  /api/db/{id}/insights                    — which analyses it supports (app/insights.py)
     POST /api/db/{id}/insights/run                — run a forecast / segmentation / anomaly check
-    GET  /api/db/{id}/dashboard/overview?period=P — Overview aggregates (where available)
+    GET  /api/db/{id}/dashboard/overview?period=P — Overview figures (app/overview.py)
     POST /api/db/{id}/chat                        — send a query, get a response
 
 Across databases:
@@ -82,13 +82,13 @@ from app.agents.ml_agent import run_analysis
 from app.graph import build_graph
 from app.insights import catalog as insights_catalog
 from app.insights import get_spec
+from app.overview import build_overview
 from app.llm import LLMRateLimited
 from app.profiles import get_profile
 from app.services.app_store import DEFAULT_CONNECTION_ID, get_checkpointer, get_session_history
 from app.services.approval_queue import list_pending, pending_state, session_lock, thread_exists
 from app.services.audit_log import get_audit_logger
 from app.services.data_explorer_service import PREVIEW_MAX_ROWS, UnknownTable, system_status, table_preview
-from app.services.dashboard_service import get_overview
 from app.services.schema_service import get_schema_service
 from app.services.visualization_service import get_visualization_service
 from app.state import new_state
@@ -527,22 +527,22 @@ def api_dashboard_overview(
     period: Optional[str] = Query(
         None,
         max_length=8,
-        description="A calendar year with sales (e.g. '2024') or 'all'. Defaults to the latest year with sales.",
+        description="A calendar year with records (e.g. '2024') or 'all'. Defaults to the latest year with records.",
     ),
 ) -> dict:
-    """Read-only, deterministic aggregates for the Overview dashboard."""
-    info = _connected(connection_id)
-    if "overview" not in info.features:
-        raise HTTPException(
-            status_code=501,
-            detail=f"The Overview dashboard isn't set up for the {info.name} database yet. "
-                   "You can explore its data in the AI Analyst and on the Data & Settings page.",
-        )
+    """
+    Read-only, deterministic figures for the Overview dashboard, as described
+    by the database's overview spec (app/overview.py): curated for the
+    built-ins, proposed by the LLM for databases added by URI, else generic.
+    """
+    _connected(connection_id)
     with use_connection(connection_id):
         try:
-            return get_overview(period)
+            return build_overview(period)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+        except LLMRateLimited as e:
+            raise HTTPException(status_code=429, detail=str(e))
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="The database is unavailable.")
 

@@ -56,6 +56,7 @@ class Profile:
     suggestions: list[dict[str, str]] = field(default_factory=list)
     table_sensitivity: dict[str, int] = field(default_factory=dict)
     insights: dict | None = None        # analysis spec (app/insights.py); None = not made yet
+    overview: dict | None = None        # dashboard spec (app/overview.py); None = not made yet
 
     # ---- prompt text ---------------------------------------------------------
     def money_rule(self) -> str:
@@ -101,6 +102,7 @@ class Profile:
         out = asdict(self)
         out.pop("table_sensitivity")
         out.pop("insights")
+        out.pop("overview")
         out["date_range"] = (
             {"from": self.date_range[0], "to": self.date_range[1], "column": self.date_column,
              "label": self.coverage_label()}
@@ -321,6 +323,7 @@ def _from_builtin(cid: str, spec: dict[str, Any], schema: Schema) -> Profile:
         glossary=list(p.get("glossary", [])), suggestions=list(p.get("suggestions", [])),
         table_sensitivity=dict(p.get("table_sensitivity", {})),
         insights=p.get("insights"),
+        overview=p.get("overview"),
     )
 
 
@@ -416,7 +419,9 @@ def forget_profile(connection_id: str, stored: bool = False) -> None:
     with _lock:
         _memory.pop(connection_id, None)
     from app.insights import forget_spec
+    from app.overview import forget_spec as forget_overview_spec
     forget_spec(connection_id)
+    forget_overview_spec(connection_id)
     if stored:
         with _store_lock:
             conn = _db()

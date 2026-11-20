@@ -313,7 +313,10 @@ other built-in demo databases (build them first, see 1.7) or to add any PostgreS
   unusual values. The demo databases have curated specs (in `builtin_connections.json`); a database added by URI
   gets one proposed by the LLM. Every spec is checked against the real schema before use, and the SQL is built by
   code from it, never written by the LLM. Without a usable spec, only a record-count forecast is offered.
-- **Not yet for every database:** the Overview dashboard still works only with the car dealership.
+- **Every database has an Overview.** Its key figures (with a comparison to the previous full year), monthly trend,
+  top-N breakdowns and status chart come from an *overview spec*: curated for the demo databases, proposed by the
+  LLM for a database added by URI, or a basic record-count dashboard when nothing better fits. Like the Insights
+  specs, it is validated against the schema and compiled to SQL by code (`backend/app/overview.py`).
 - **The AI Analyst adapts to each database.** Every database has a *profile*: what business it belongs to, its
   currency, the period its data covers, business terms ("revenue means …") and suggested questions. The demo
   databases have hand-written profiles in `backend/app/builtin_connections.json`; a database added by URI gets one

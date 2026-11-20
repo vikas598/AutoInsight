@@ -1,44 +1,46 @@
-// OverviewPage — dealership performance at a glance. Every figure comes from
-// GET /api/dashboard/overview (deterministic SQL, no LLM); recent activity
-// from GET /api/audit. See backend/app/services/dashboard_service.py for the
-// exact metric definitions.
+// OverviewPage — a database at a glance. Every figure comes from
+// GET /api/db/{id}/dashboard/overview (deterministic SQL from the database's
+// overview spec, no LLM; see backend/app/overview.py); recent activity from
+// GET /api/audit. Key figures, trend, breakdowns and status are whatever the
+// spec defines — sales and inventory for the dealership, orders and
+// categories for the retailer, appointments and departments for the clinic…
 
-import { Boxes, CalendarRange, CarFront, CircleAlert, History, IndianRupee, ReceiptIndianRupee, RefreshCw } from "lucide-react";
+import { BarChart3, CalendarRange, CircleAlert, Coins, Hash, History, Percent, RefreshCw, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { SuggestedPrompt } from "../analystPrompts";
+import { BreakdownCard } from "../components/dashboard/BreakdownCard";
 import { InsightSuggestions } from "../components/dashboard/InsightSuggestions";
-import { InventoryOverview } from "../components/dashboard/InventoryOverview";
 import { MetricCard, type MetricDelta } from "../components/dashboard/MetricCard";
 import { RecentActivity } from "../components/dashboard/RecentActivity";
-import { SalesTrendChart } from "../components/dashboard/SalesTrendChart";
-import { VehiclePerformance } from "../components/dashboard/VehiclePerformance";
+import { StatusCard } from "../components/dashboard/StatusCard";
+import { TrendChart } from "../components/dashboard/TrendChart";
 import { PageContainer } from "../components/layout/PageContainer";
 import { Button } from "../components/ui/Button";
 import type { OverviewState } from "../hooks/useOverview";
-import { formatINRShort, formatValue, longDate } from "../lib/format";
-import type { MetricValue, OverviewResponse, ReportingPeriod } from "../types";
+import { formatMeasure, formatValue, kindOfUnit, longDate } from "../lib/format";
+import type { OverviewKpi, OverviewResponse, ReportingPeriod } from "../types";
 
-/** Data whose latest sale is older than this is labelled historical. */
+/** Data whose latest record is older than this is labelled historical. */
 const HISTORICAL_AFTER_DAYS = 60;
 
 interface Props {
   state: OverviewState;
+  /** Questions from the database's profile, for "Questions to explore". */
+  prompts: readonly SuggestedPrompt[];
   onAsk: (question: string) => void;
 }
 
-export function OverviewPage({ state, onAsk }: Props) {
+export function OverviewPage({ state, prompts, onAsk }: Props) {
   const { overview, activity, busy, refresh, choosePeriod, shownPeriod } = state;
   const data = overview.status === "ready" ? overview.data : null;
   const loading = overview.status === "loading" || overview.status === "idle";
+  const noun = data?.data_extent?.noun ?? "records";
+  const periodLabel = data?.period ? periodText(data.period) : "";
 
   return (
     <PageContainer>
       <div className="space-y-6">
-        <DashboardHeader
-          data={data}
-          busy={busy}
-          shownPeriod={shownPeriod}
-          onPeriod={choosePeriod}
-          onRefresh={refresh}
-        />
+        <DashboardHeader data={data} busy={busy} shownPeriod={shownPeriod} onPeriod={choosePeriod} onRefresh={refresh} />
 
         {overview.status === "error" ? (
           <div role="alert" className="card flex flex-wrap items-center justify-between gap-4 border-danger/30 px-5 py-4">
@@ -53,6 +55,17 @@ export function OverviewPage({ state, onAsk }: Props) {
           </div>
         ) : (
           <>
+            {data?.source === "derived" && (
+              <p className="text-xs text-ink-muted">
+                This is a basic overview worked out from the database's tables: record counts by period and month.
+              </p>
+            )}
+            {data?.source === "generated" && (
+              <p className="text-xs text-ink-muted">
+                These figures were chosen automatically from this database's tables. Check their definitions (under each figure) before relying on them.
+              </p>
+            )}
+
             <KpiGrid data={data} loading={loading} />
 
             {loading ? (
@@ -62,27 +75,38 @@ export function OverviewPage({ state, onAsk }: Props) {
               </div>
             ) : data && data.period ? (
               <div className="stagger grid grid-cols-1 gap-6 lg:grid-cols-3">
-                <div className="min-w-0 lg:col-span-2">
-                  <SalesTrendChart monthly={data.monthly} periodLabel={periodText(data.period)} />
-                </div>
-                <VehiclePerformance models={data.top_models} periodLabel={periodText(data.period)} />
+                {data.trend && (
+                  <div className={`min-w-0 ${data.breakdowns.length ? "lg:col-span-2" : "lg:col-span-3"}`}>
+                    <TrendChart trend={data.trend} periodLabel={periodLabel} noun={noun} />
+                  </div>
+                )}
+                {data.breakdowns[0] && <BreakdownCard breakdown={data.breakdowns[0]} periodLabel={periodLabel} noun={noun} />}
               </div>
-            ) : (
+            ) : data ? (
               <p className="card px-5 py-8 text-center text-sm text-ink-muted">
-                There are no sales records yet, so sales trends and model rankings are not available.
+                There are no {noun} yet, so trends and rankings are not available.
               </p>
-            )}
+            ) : null}
 
             <div className="stagger grid grid-cols-1 gap-6 lg:grid-cols-3">
-              {data ? <InventoryOverview inventory={data.inventory} /> : <div className="card h-72 animate-pulse" aria-hidden />}
+              {data?.status ? <StatusCard status={data.status} periodLabel={periodLabel} />
+                : data?.breakdowns[1] ? <BreakdownCard breakdown={data.breakdowns[1]} periodLabel={periodLabel} noun={noun} />
+                : loading ? <div className="card h-72 animate-pulse" aria-hidden /> : null}
               <div className="min-w-0 lg:col-span-2">
                 <RecentActivity activity={activity} />
               </div>
             </div>
+
+            {data?.status && data.breakdowns[1] && (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <BreakdownCard breakdown={data.breakdowns[1]} periodLabel={periodLabel} noun={noun} />
+                {data.breakdowns[2] && <BreakdownCard breakdown={data.breakdowns[2]} periodLabel={periodLabel} noun={noun} />}
+              </div>
+            )}
           </>
         )}
 
-        <InsightSuggestions onAsk={onAsk} />
+        <InsightSuggestions prompts={prompts} onAsk={onAsk} />
       </div>
     </PageContainer>
   );
@@ -104,15 +128,12 @@ function DashboardHeader({ data, busy, shownPeriod, onPeriod, onRefresh }: {
   onPeriod: (id: string) => void;
   onRefresh: () => void;
 }) {
-  const last = data?.data_extent?.last_sale_date;
-  const historical = last
-    ? (Date.now() - new Date(last).getTime()) / 86_400_000 > HISTORICAL_AFTER_DAYS
-    : false;
+  const last = data?.data_extent?.last;
+  const historical = last ? (Date.now() - new Date(last).getTime()) / 86_400_000 > HISTORICAL_AFTER_DAYS : false;
 
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <p className="text-sm text-ink-secondary sm:hidden">A clear view of your dealership’s performance.</p>
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
           <label htmlFor="period" className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
             <CalendarRange className="h-4 w-4" aria-hidden />
@@ -142,9 +163,9 @@ function DashboardHeader({ data, busy, shownPeriod, onPeriod, onRefresh }: {
       <div className="flex flex-wrap items-center gap-3">
         {historical && last && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning"
-                title="These figures come from historical records, not live transactions.">
+                title="These figures come from historical records, not live activity.">
             <History className="h-3.5 w-3.5" aria-hidden />
-            Historical data · latest sale {longDate(last)}
+            Historical data · latest record {longDate(last)}
           </span>
         )}
         {data && (
@@ -162,64 +183,53 @@ function DashboardHeader({ data, busy, shownPeriod, onPeriod, onRefresh }: {
 
 // ---------------------------------------------------------------------------
 
-function delta(m: MetricValue, comparison: ReportingPeriod | null, fmt: (v: number) => string): MetricDelta | null {
-  if (!comparison || m.value === null || m.previous === null || m.previous === 0) return null;
+function iconOf(k: OverviewKpi): LucideIcon {
+  if (k.unit === "money") return Coins;
+  if (k.unit === "ratio") return Percent;
+  if (/customer|patient|investor|user|people|member/i.test(k.id + k.label)) return Users;
+  return k.unit === "count" ? Hash : BarChart3;
+}
+
+function delta(k: OverviewKpi, comparison: ReportingPeriod | null): MetricDelta | null {
+  if (!comparison || k.snapshot || k.value === null || k.previous === null || k.previous === 0) return null;
   return {
-    pct: ((m.value - m.previous) / m.previous) * 100,
-    against: `vs ${comparison.label} (${fmt(m.previous)})`,
-    polarity: "higher-is-better",
+    pct: ((k.value - k.previous) / k.previous) * 100,
+    against: `vs ${comparison.label} (${formatMeasure(k.previous, k.unit)})`,
+    // A rising rate (e.g. no-shows) isn't necessarily good news
+    polarity: k.unit === "ratio" ? "neutral" : "higher-is-better",
   };
 }
 
 function KpiGrid({ data, loading }: { data: OverviewResponse | null; loading: boolean }) {
-  const k = data?.kpis;
+  const kpis = data?.kpis ?? [];
   const cmp = data?.comparison ?? null;
-  const noSales = data && !data.period ? "No sales records" : null;
+  const noRecords = data && !data.period ? `No ${data.data_extent?.noun ?? "records"} yet` : null;
   const note = data?.comparison_unavailable_reason ?? null;
-  const count = (v: number) => formatValue(v, "count");
 
+  if (loading) {
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <MetricCard key={i} label="Loading" icon={Hash} value={null} loading />)}
+      </div>
+    );
+  }
   return (
-    <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard
-        label="Total revenue"
-        icon={IndianRupee}
-        loading={loading}
-        unavailable={noSales}
-        value={k?.total_revenue.value != null ? formatINRShort(k.total_revenue.value) : null}
-        caption={k?.total_revenue.value != null
-          ? `${formatValue(k.total_revenue.value, "currency")} · sum of sale prices, net of discounts`
-          : undefined}
-        delta={k ? delta(k.total_revenue, cmp, formatINRShort) : null}
-        deltaNote={note}
-      />
-      <MetricCard
-        label="Units sold"
-        icon={CarFront}
-        loading={loading}
-        unavailable={noSales}
-        value={k?.units_sold.value != null ? count(k.units_sold.value) : null}
-        caption="Number of recorded sales"
-        delta={k ? delta(k.units_sold, cmp, count) : null}
-        deltaNote={note}
-      />
-      <MetricCard
-        label="Average sale value"
-        icon={ReceiptIndianRupee}
-        loading={loading}
-        unavailable={noSales ?? (k && k.average_sale_value.value === null ? "No sales in this period to average" : null)}
-        value={k?.average_sale_value.value != null ? formatINRShort(k.average_sale_value.value) : null}
-        caption="Total revenue ÷ units sold"
-        delta={k ? delta(k.average_sale_value, cmp, formatINRShort) : null}
-        deltaNote={note}
-      />
-      <MetricCard
-        label="Available inventory"
-        icon={Boxes}
-        loading={loading}
-        value={k?.available_inventory.value != null ? count(k.available_inventory.value) : null}
-        caption={data ? `Vehicles with status “available”, of ${count(data.inventory.total)} records` : undefined}
-        deltaNote="Current snapshot — not tied to the reporting period"
-      />
+    <div className={`stagger grid grid-cols-1 gap-4 sm:grid-cols-2 ${kpis.length >= 5 ? "xl:grid-cols-5" : kpis.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"}`}>
+      {kpis.map((k) => (
+        <MetricCard
+          key={k.id}
+          label={k.label}
+          icon={iconOf(k)}
+          unavailable={k.snapshot ? null : noRecords}
+          value={k.value != null ? formatMeasure(k.value, k.unit) : null}
+          caption={[
+            k.unit === "money" && k.value != null ? formatValue(k.value, kindOfUnit(k.unit)) : null,
+            k.caption,
+          ].filter(Boolean).join(" · ") || undefined}
+          delta={delta(k, cmp)}
+          deltaNote={k.snapshot ? "Current snapshot — not tied to the reporting period" : note}
+        />
+      ))}
     </div>
   );
 }

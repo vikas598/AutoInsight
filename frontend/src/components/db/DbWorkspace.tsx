@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Bot, CircleAlert, DatabaseZap, Hourglass, PlugZap } from "lucide-react";
+import { Bot, CircleAlert, Hourglass, PlugZap } from "lucide-react";
 import { analystGuide } from "../../analystPrompts";
 import { useAnalystSession, type DecisionResult } from "../../hooks/useAnalystSession";
 import type { ChangeResult } from "../../hooks/useConnections";
@@ -16,7 +16,6 @@ import { useDataSettings } from "../../hooks/useDataSettings";
 import { useInsights, type AnalysisKind } from "../../hooks/useInsights";
 import { useOverview } from "../../hooks/useOverview";
 import { useProfile } from "../../hooks/useProfile";
-import { hasFeature } from "../../lib/connections";
 import { setMoneyFormat } from "../../lib/format";
 import type { RouteId } from "../../navigation";
 import { AnalystActions, AnalystPage } from "../../pages/AnalystPage";
@@ -59,14 +58,13 @@ interface Props {
 export function DbWorkspace(props: Props) {
   const { connectionId, connection, listReady, active, route, onNavigate, onRegister, onPendingChange } = props;
   const ready = !!connection?.connected;
-  const withOverview = hasFeature(connection, "overview");
 
   const analyst = useAnalystSession(connectionId);
   const insights = useInsights(connectionId, active && ready && route === "insights");
   const overview = useOverview(
     connectionId,
-    active && ready && withOverview && (route === "overview" || route === "data"),
-    active && ready && withOverview && route === "overview",
+    active && ready && (route === "overview" || route === "data"),
+    active && ready && route === "overview",
   );
   const dataSettings = useDataSettings(connectionId, active && ready && route === "data");
   const profile = useProfile(connectionId, active && ready);
@@ -134,12 +132,11 @@ export function DbWorkspace(props: Props) {
           {slot && createPortal(<AnalystActions session={analyst} />, slot)}
         </>
       ) : route === "overview" ? (
-        withOverview ? <OverviewPage state={overview} onAsk={askAnalyst} />
-          : <NotYet connection={connection} what="The Overview dashboard" onAnalyst={() => onNavigate("analyst")} />
+        <OverviewPage state={overview} prompts={guide.prompts} onAsk={askAnalyst} />
       ) : route === "insights" ? (
         <InsightsPage state={insights} coverage={profile?.date_range?.label ?? null} onAsk={askAnalyst} />
       ) : (
-        <DataSettingsPage state={dataSettings} dataset={withOverview ? overview : null} />
+        <DataSettingsPage state={dataSettings} dataset={overview} />
       )}
     </div>
   );
@@ -187,18 +184,6 @@ function ConnectGate({ connection, onConnect, onManage }: {
         </div>
         {error && <p role="alert" className="max-w-sm text-sm text-danger">{error}</p>}
       </div>
-    </Centered>
-  );
-}
-
-function NotYet({ connection, what, onAnalyst }: { connection: Connection; what: string; onAnalyst: () => void }) {
-  return (
-    <Centered
-      icon={DatabaseZap}
-      title={`${what} isn’t set up for ${connection.name} yet`}
-      body="It currently works with the car dealership database. You can still ask anything about this database in the AI Analyst, run Insights & Forecasts, and browse its tables on the Data & Settings page."
-    >
-      <Button variant="primary" icon={Bot} onClick={onAnalyst}>Open the AI Analyst</Button>
     </Centered>
   );
 }
