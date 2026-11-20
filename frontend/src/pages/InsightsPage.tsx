@@ -1,10 +1,11 @@
-// InsightsPage — run forecasting, segmentation and anomaly detection and
-// read the results. Every run is a real POST /api/chat; results are the
-// model's own output (response.ml_result + chart_config).
+// InsightsPage — run forecasting, segmentation and anomaly detection on the
+// shown database and read the results. What each analysis measures comes from
+// the database's insights catalog; every run is a real
+// POST /api/db/{id}/insights/run and results are the model's own output.
 
 import { CircleAlert, Database, RotateCcw } from "lucide-react";
 import { AgentActivityIndicator } from "../components/AgentActivityIndicator";
-import { ANALYSES, AnalysisSelector } from "../components/insights/AnalysisSelector";
+import { AnalysisSelector, analysisMeta } from "../components/insights/AnalysisSelector";
 import { AnomaliesResult } from "../components/insights/AnomaliesResult";
 import { ForecastResult } from "../components/insights/ForecastResult";
 import { RunHistory } from "../components/insights/RunHistory";
@@ -13,52 +14,58 @@ import { PageContainer } from "../components/layout/PageContainer";
 import { RichText } from "../components/RichText";
 import { Button } from "../components/ui/Button";
 import type { InsightsState } from "../hooks/useInsights";
-import type { OverviewState } from "../hooks/useOverview";
-import { formatValue, longDate } from "../lib/format";
 
 interface Props {
   state: InsightsState;
-  /** Shared with the Overview page — supplies the dataset's date range. */
-  dataset: OverviewState;
+  /** Period the database's records cover (from its profile), if known. */
+  coverage: string | null;
   onAsk: (question: string) => void;
 }
 
-export function InsightsPage({ state, dataset, onAsk }: Props) {
+export function InsightsPage({ state, coverage, onAsk }: Props) {
+  const { catalog } = state;
   return (
     <PageContainer>
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-2xl text-sm text-ink-secondary">
-            Analyze historical performance and explore predictive patterns in your dealership data.
+            Analyze historical performance and explore predictive patterns in this database.
             Choose an analysis and run it — results come straight from the models.
           </p>
-          <DatasetRange dataset={dataset} />
+          {coverage && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-secondary"
+                  title="Analyses use all recorded data. These are historical records, not live activity.">
+              <Database className="h-3.5 w-3.5 text-ink-muted" aria-hidden />
+              Records: {coverage}
+            </span>
+          )}
         </header>
 
-        <AnalysisSelector state={state} />
-
-        <Workspace state={state} onAsk={onAsk} />
-
-        <RunHistory state={state} />
+        {catalog.status === "loading" || catalog.status === "idle" ? (
+          <div className="space-y-3" aria-busy="true">
+            <p className="text-sm text-ink-muted" role="status">Working out which analyses fit this database…</p>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="card h-32 animate-pulse" />)}</div>
+          </div>
+        ) : catalog.status === "error" ? (
+          <div role="alert" className="card px-5 py-4">
+            <p className="text-sm font-semibold text-danger">The available analyses could not be loaded.</p>
+            <p className="mt-1 text-sm text-ink-secondary">{catalog.message}</p>
+            <Button className="mt-3" icon={RotateCcw} onClick={state.reloadCatalog}>Try again</Button>
+          </div>
+        ) : (
+          <>
+            {catalog.data.source === "generated" && (
+              <p className="text-xs text-ink-muted">
+                These analyses were set up automatically from this database's tables. Check the measures they use before relying on them.
+              </p>
+            )}
+            <AnalysisSelector state={state} />
+            <Workspace state={state} onAsk={onAsk} />
+            <RunHistory state={state} />
+          </>
+        )}
       </div>
     </PageContainer>
-  );
-}
-
-function DatasetRange({ dataset }: { dataset: OverviewState }) {
-  const o = dataset.overview;
-  if (o.status !== "ready" || !o.data.data_extent) {
-    return o.status === "error"
-      ? <span className="text-xs text-ink-muted">Dataset range unavailable</span>
-      : null;
-  }
-  const e = o.data.data_extent;
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-secondary"
-          title="Analyses use all recorded sales. These are historical records, not live activity.">
-      <Database className="h-3.5 w-3.5 text-ink-muted" aria-hidden />
-      Historical sales: {longDate(e.first_sale_date)} – {longDate(e.last_sale_date)} · {formatValue(e.total_sales, "count")} sales
-    </span>
   );
 }
 
@@ -73,8 +80,8 @@ function parseShortfall(message: string): { needed: number; got: number; unit: s
 }
 
 function Workspace({ state, onAsk }: { state: InsightsState; onAsk: (q: string) => void }) {
-  const { selected, inFlight, current, run } = state;
-  const meta = ANALYSES[selected];
+  const { selected, inFlight, current, run, cat } = state;
+  const meta = analysisMeta(selected, cat);
 
   let body;
   if (inFlight?.kind === selected) {

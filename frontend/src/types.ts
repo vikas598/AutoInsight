@@ -40,25 +40,66 @@ export interface Assessment {
 
 // ---- ML results (backend/app/agents/ml_agent.py) ----
 
+/** How a measure is displayed. */
+export type MeasureUnit = "count" | "money" | "number" | "ratio";
+
+/** A measure an analysis uses, as described by the database's insights spec. */
+export interface MeasureMeta {
+  id: string;
+  /** Short lowercase name used in sentences ("total spend"). */
+  label: string;
+  /** Plain-language question a chart answers ("How much they spend"). */
+  title?: string | null;
+  unit: MeasureUnit;
+}
+
 export interface ForecastSummary {
   model: string;                  // e.g. "SARIMA(1,1,1)(1,1,1,12)" or "ARIMA(1,1,1)"
-  metric: "count" | "revenue";
+  metric: string;                 // spec metric id
+  metric_label: string;           // "Number of orders"
+  unit: MeasureUnit;
   horizon_months: number;
   rmse: number;                   // in-sample RMSE, same unit as the metric
   n_training: number;             // monthly points used to fit
+  /** Set when a fallback model was used or the result looks unreliable. */
+  note?: string | null;
+  follow_ups?: string[];
 }
 
 export interface ClusterSummary {
   k: number;
   silhouette_score: number;
-  n_customers: number;
+  n_customers: number;            // = n_records (kept for older results)
+  n_records: number;
   all_scores: Record<string, number>;   // silhouette per k tried
+  entity: string;                 // "customer", "patient", …
+  entity_plural: string;
+  features: MeasureMeta[];
+  follow_ups?: string[];
 }
 
 export interface AnomalySummary {
   contamination: number;          // expected share of records flagged (model setting)
   anomalies_found: number;
   total_records: number;
+  entity: string;                 // "sale", "order", …
+  entity_plural: string;
+  features: MeasureMeta[];
+  /** Measures to draw as bars per flagged record, and an optional warning
+   *  when the first named measure is below the second. */
+  compare?: { bars: string[]; warn_if_below?: string[]; warn_label?: string } | null;
+  follow_ups?: string[];
+}
+
+/** GET /api/db/{id}/insights — which analyses a database supports. */
+export interface InsightsCatalog {
+  forecast: { id: string; label: string; unit: MeasureUnit }[];
+  segments: { entity: string; entity_plural: string; features: MeasureMeta[] } | null;
+  anomalies: { entity: string; entity_plural: string; features: MeasureMeta[] } | null;
+  /** builtin: curated · generated: proposed by the LLM · derived: minimal, from the schema */
+  source: "builtin" | "generated" | "derived";
+  /** Parts of the spec that were dropped, and why. */
+  problems: string[];
 }
 
 export type MLResult =

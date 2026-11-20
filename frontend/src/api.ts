@@ -12,7 +12,7 @@
 // can show the login page instead of an error.
 
 import type {
-  AppUser, AuditEntry, ChatResponse, Connection, NewConnection, OverviewResponse, PendingApproval,
+  AppUser, AuditEntry, ChatResponse, Connection, InsightsCatalog, NewConnection, OverviewResponse, PendingApproval,
   Profile, ReportInfo, SchemaResponse, SystemStatus, TablePreview, UserRow,
 } from "./types";
 
@@ -136,6 +136,13 @@ export function dbApi(connectionId: string) {
 
     /** What the AI Analyst knows about this database (subject, currency, period, suggestions). */
     profile: (signal?: AbortSignal) => request<Profile>(`${base}/profile`, { signal }),
+
+    /** Which analyses this database supports. */
+    insights: (signal?: AbortSignal) => request<InsightsCatalog>(`${base}/insights`, { signal }),
+
+    /** Run a forecast / segmentation / anomaly check directly. */
+    runInsight: (kind: "forecast" | "segments" | "anomalies", metric: string | null, horizon: number) =>
+      post<ChatResponse>(`${base}/insights/run`, { kind, metric, horizon }),
   };
 }
 

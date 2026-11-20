@@ -140,31 +140,36 @@ def _detect_ml_chart(ml_result: dict) -> VizConfig:
     technique = ml_result.get("technique", "")
     chart_data = ml_result.get("chart_data") or []
 
+    summary = ml_result.get("summary") or {}
+    feats = [f["id"] for f in summary.get("features") or []]
+
     if technique == "forecast":
         return VizConfig(
             chart_type="forecast_line",
             data=chart_data,
             x_key="month",
             y_keys=["actual", "forecast", "lower", "upper"],
-            title="Sales forecast",
+            title=f"{summary.get('metric_label') or 'Forecast'}: recorded and forecast",
         )
 
     if technique == "cluster":
+        x, y = (feats + ["total_spend", "num_purchases"])[:2] if len(feats) >= 2 else ("total_spend", "num_purchases")
         return VizConfig(
             chart_type="scatter",
             data=chart_data,
-            x_key="total_spend",
-            y_keys=["num_purchases"],
-            title=f"Customer clusters (k={ml_result.get('summary', {}).get('k', '?')})",
+            x_key=x,
+            y_keys=[y],
+            title=f"{(summary.get('entity_plural') or 'Customer').capitalize()} segments (k={summary.get('k', '?')})",
         )
 
     if technique == "anomaly":
+        x, y = (feats[0], feats[1]) if len(feats) >= 2 else ("sale_price", "discount_pct")
         return VizConfig(
             chart_type="scatter",
             data=chart_data,
-            x_key="sale_price",
-            y_keys=["discount_pct"],
-            title=f"Anomalous transactions ({ml_result.get('summary', {}).get('anomalies_found', 0)} flagged)",
+            x_key=x,
+            y_keys=[y],
+            title=f"Unusual {summary.get('entity_plural') or 'records'} ({summary.get('anomalies_found', 0)} flagged)",
         )
 
     return VizConfig(chart_type="table", data=chart_data, x_key="", y_keys=[], title="ML result")

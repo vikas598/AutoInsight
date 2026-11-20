@@ -60,13 +60,12 @@ export function DbWorkspace(props: Props) {
   const { connectionId, connection, listReady, active, route, onNavigate, onRegister, onPendingChange } = props;
   const ready = !!connection?.connected;
   const withOverview = hasFeature(connection, "overview");
-  const withInsights = hasFeature(connection, "insights");
 
   const analyst = useAnalystSession(connectionId);
-  const insights = useInsights(connectionId);
+  const insights = useInsights(connectionId, active && ready && route === "insights");
   const overview = useOverview(
     connectionId,
-    active && ready && withOverview && (route === "overview" || route === "insights" || route === "data"),
+    active && ready && withOverview && (route === "overview" || route === "data"),
     active && ready && withOverview && route === "overview",
   );
   const dataSettings = useDataSettings(connectionId, active && ready && route === "data");
@@ -138,8 +137,7 @@ export function DbWorkspace(props: Props) {
         withOverview ? <OverviewPage state={overview} onAsk={askAnalyst} />
           : <NotYet connection={connection} what="The Overview dashboard" onAnalyst={() => onNavigate("analyst")} />
       ) : route === "insights" ? (
-        withInsights ? <InsightsPage state={insights} dataset={overview} onAsk={askAnalyst} />
-          : <NotYet connection={connection} what="Forecasts, customer segments and anomaly checks" onAnalyst={() => onNavigate("analyst")} />
+        <InsightsPage state={insights} coverage={profile?.date_range?.label ?? null} onAsk={askAnalyst} />
       ) : (
         <DataSettingsPage state={dataSettings} dataset={withOverview ? overview : null} />
       )}
@@ -197,8 +195,8 @@ function NotYet({ connection, what, onAnalyst }: { connection: Connection; what:
   return (
     <Centered
       icon={DatabaseZap}
-      title={`${what} ${what.includes(",") ? "aren’t" : "isn’t"} set up for ${connection.name} yet`}
-      body="They currently work with the car dealership database. You can still ask anything about this database in the AI Analyst, and browse its tables on the Data & Settings page."
+      title={`${what} isn’t set up for ${connection.name} yet`}
+      body="It currently works with the car dealership database. You can still ask anything about this database in the AI Analyst, run Insights & Forecasts, and browse its tables on the Data & Settings page."
     >
       <Button variant="primary" icon={Bot} onClick={onAnalyst}>Open the AI Analyst</Button>
     </Centered>

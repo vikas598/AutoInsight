@@ -1,3 +1,5 @@
+import type { MeasureUnit } from "../types";
+
 // Formatting helpers for analytical values. Column semantics are inferred from
 // names only — values are never altered, just displayed appropriately.
 
@@ -155,4 +157,27 @@ export function monthLabel(ym: string, short = false): string {
 export function longDate(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+// ---- Measures described by an insights spec (unit: count | money | number | ratio)
+
+export function kindOfUnit(unit: MeasureUnit | string | undefined): ValueKind {
+  return unit === "money" ? "currency" : unit === "count" ? "count" : unit === "ratio" ? "ratio" : "number";
+}
+
+/** Headline money in the shown database's style: ₹36.06 Cr / $1.25M / 1,250,000. */
+export function formatMoneyShort(v: number): string {
+  if (v < 0) return `−${formatMoneyShort(-v)}`;
+  if (style === "indian" && moneyKey.startsWith("INR")) return formatINRShort(v);
+  const two = (x: number) => x.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sym = money ? moneySymbol : "";
+  if (v >= 1e9) return `${sym}${two(v / 1e9)}B`;
+  if (v >= 1e6) return `${sym}${two(v / 1e6)}M`;
+  return money ? money.format(v) : num.format(v);
+}
+
+/** Full display of a measure value. */
+export function formatMeasure(v: unknown, unit: MeasureUnit | string | undefined): string {
+  if (unit === "money" && isNumeric(v)) return formatMoneyShort(v);
+  return formatValue(v, kindOfUnit(unit));
 }

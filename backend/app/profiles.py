@@ -55,6 +55,7 @@ class Profile:
     glossary: list[str] = field(default_factory=list)
     suggestions: list[dict[str, str]] = field(default_factory=list)
     table_sensitivity: dict[str, int] = field(default_factory=dict)
+    insights: dict | None = None        # analysis spec (app/insights.py); None = not made yet
 
     # ---- prompt text ---------------------------------------------------------
     def money_rule(self) -> str:
@@ -99,6 +100,7 @@ class Profile:
     def public(self) -> dict[str, Any]:
         out = asdict(self)
         out.pop("table_sensitivity")
+        out.pop("insights")
         out["date_range"] = (
             {"from": self.date_range[0], "to": self.date_range[1], "column": self.date_column,
              "label": self.coverage_label()}
@@ -318,6 +320,7 @@ def _from_builtin(cid: str, spec: dict[str, Any], schema: Schema) -> Profile:
         date_column=date_column, date_range=_range_of(schema, date_column),
         glossary=list(p.get("glossary", [])), suggestions=list(p.get("suggestions", [])),
         table_sensitivity=dict(p.get("table_sensitivity", {})),
+        insights=p.get("insights"),
     )
 
 
@@ -376,6 +379,12 @@ def _save(profile: Profile, fingerprint: str) -> None:
             )
 
 
+def save_profile(profile: Profile, schema: Schema) -> None:
+    """Persist a generated profile (e.g. after its insights spec was added)."""
+    if profile.source == "generated":
+        _save(profile, _fingerprint(schema))
+
+
 def get_profile(connection_id: str | None = None) -> Profile:
     """The profile of `connection_id` (default: the current connection)."""
     cid = connection_id or current_connection_id()
@@ -406,6 +415,8 @@ def forget_profile(connection_id: str, stored: bool = False) -> None:
     """Drop a cached profile (and, with `stored`, the saved generated one)."""
     with _lock:
         _memory.pop(connection_id, None)
+    from app.insights import forget_spec
+    forget_spec(connection_id)
     if stored:
         with _store_lock:
             conn = _db()

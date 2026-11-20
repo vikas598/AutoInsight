@@ -17,6 +17,7 @@ LangGraph's MemorySaver (msgpack-based) can serialize them.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -43,7 +44,8 @@ def _native(v: Any) -> Any:
 MIN_FORECAST_POINTS = 24
 
 
-def run_forecast(df_monthly: pd.DataFrame, horizon: int = 3) -> dict[str, Any]:
+def run_forecast(df_monthly: pd.DataFrame, horizon: int = 3, seasonal: bool = True) -> dict[str, Any]:
+    """seasonal=False skips SARIMA and fits ARIMA(1,1,1) directly."""
     if len(df_monthly) < MIN_FORECAST_POINTS:
         raise ValueError(
             f"Forecast needs ≥{MIN_FORECAST_POINTS} monthly points, got {len(df_monthly)}"
@@ -58,9 +60,13 @@ def run_forecast(df_monthly: pd.DataFrame, horizon: int = 3) -> dict[str, Any]:
         ) from e
 
     series = df_monthly.set_index("month")["value"].astype(float)
+    series = series.asfreq("MS")                 # explicit monthly frequency (no inference warning)
 
     model_name: str
+    warnings.filterwarnings("ignore", module="statsmodels")   # short series: noisy, not actionable
     try:
+        if not seasonal:
+            raise ValueError("seasonal model not requested")
         fit = SARIMAX(
             series,
             order=(1, 1, 1),

@@ -1,8 +1,9 @@
-// ForecastResult — SARIMA/ARIMA forecast exactly as returned. Negative
-// predictions or bounds are shown as-is and called out, never clipped.
+// ForecastResult — SARIMA/ARIMA forecast exactly as returned, labelled with
+// the database's own measure (from the insights spec). Negative predictions
+// or bounds are shown as-is and called out, never clipped.
 
 import { ChartRenderer, chartCaption } from "../ChartRenderer";
-import { formatINRShort, formatValue, isNumeric, monthLabel, type ValueKind } from "../../lib/format";
+import { formatMeasure, isNumeric, kindOfUnit, monthLabel } from "../../lib/format";
 import type { ChatResponse, ForecastSummary } from "../../types";
 import { Caveat, FollowUps, Interpretation, KeyFindings, SectionTitle, StatStrip } from "./ResultParts";
 
@@ -15,10 +16,11 @@ interface Props {
 }
 
 export function ForecastResult({ response, summary, onAsk }: Props) {
-  const revenue = summary.metric === "revenue";
-  const kind: ValueKind = revenue ? "currency" : "number";
-  const fmt = (v: number) => (revenue ? formatINRShort(v) : formatValue(v, "number"));
-  const unit = revenue ? "Revenue (₹)" : "Units sold";
+  const unitKind = summary.unit ?? (summary.metric === "revenue" ? "money" : "count");
+  const kind = kindOfUnit(unitKind);
+  const fmt = (v: number) => formatMeasure(v, unitKind);
+  const unit = summary.metric_label ?? (summary.metric === "revenue" ? "Revenue" : "Units sold");
+  const lower = unit.toLowerCase();
 
   const rows = (response.chart_config?.data ?? []) as unknown as Row[];
   const history = rows.filter((r) => isNumeric(r.actual));
@@ -37,10 +39,14 @@ export function ForecastResult({ response, summary, onAsk }: Props) {
         { label: "History used", value: `${summary.n_training} months`, hint: span(history) },
         {
           label: "Typical error",
-          value: revenue ? formatINRShort(summary.rmse) : `${formatValue(summary.rmse, "number")} units`,
+          value: fmt(summary.rmse),
           hint: "RMSE on past months",
         },
       ]} />
+
+      {summary.note && (
+        <Caveat><p className="text-ink-secondary">{summary.note}</p></Caveat>
+      )}
 
       {negative.length > 0 && (
         <Caveat>
@@ -92,9 +98,10 @@ export function ForecastResult({ response, summary, onAsk }: Props) {
         <>Starts after {history.length ? monthLabel(history[history.length - 1].month) : "the last recorded month"}, not today; can’t foresee promotions or market changes.</>,
       ]} />
 
-      <FollowUps onAsk={onAsk} questions={revenue
-        ? ["Show monthly revenue for 2024 compared with 2023.", "Which months had the highest revenue in each year?", "Which vehicle models brought in the most revenue in 2024?"]
-        : ["Show me the monthly sales trend.", "Which months had the most sales in each year?", "Which vehicle models sold the most in 2024?"]} />
+      <FollowUps onAsk={onAsk} questions={summary.follow_ups?.length ? summary.follow_ups : [
+        `Show the monthly ${lower} for the last two years of data.`,
+        `Which months had the highest ${lower} in each year?`,
+      ]} />
     </div>
   );
 }

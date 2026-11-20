@@ -1,5 +1,5 @@
 {
-  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'features' lists the dataset-specific pages that work for it today. 'profile' tells the AI Analyst about the business (see app/profiles.py); databases added by URI get a generated one.",
+  "_comment": "Built-in demo databases (built by database/setup_demo.py). Credentials are NOT stored here: each entry reuses the reader/writer logins from DATABASE_URL_READ / DATABASE_URL_WRITE in .env, pointed at its own database. 'features' lists the dataset-specific pages that work for it today (Insights work wherever profile.insights is valid; see app/insights.py). 'profile' tells the AI Analyst about the business (see app/profiles.py); databases added by URI get a generated one.",
   "connections": [
     {
       "id": "dealership",
@@ -9,7 +9,9 @@
       "subject": "an automobile dealership",
       "description": "Vehicles, sales, customers, leads, service jobs and expenses for an Indian car dealership.",
       "color": "blue",
-      "features": ["overview", "insights"],
+      "features": [
+        "overview"
+      ],
       "profile": {
         "audience": "a dealership manager",
         "about": "your dealership",
@@ -24,17 +26,171 @@
           "A lead is converted when its status is 'converted'."
         ],
         "table_sensitivity": {
-          "sales": 25, "salespersons": 25, "customers": 20, "vehicles": 20,
-          "expenses": 15, "services": 15, "leads": 10, "inventory_log": 10
+          "sales": 25,
+          "salespersons": 25,
+          "customers": 20,
+          "vehicles": 20,
+          "expenses": 15,
+          "services": 15,
+          "leads": 10,
+          "inventory_log": 10
         },
         "suggestions": [
-          {"category": "Sales", "question": "Which vehicle models sold the most in 2024?"},
-          {"category": "Trends", "question": "Show me the monthly sales trend."},
-          {"category": "Forecast", "question": "Forecast sales for the next 3 months."},
-          {"category": "Segmentation", "question": "Segment customers by spending behavior."},
-          {"category": "Anomalies", "question": "Find unusual sales transactions."},
-          {"category": "Leads", "question": "Analyze lead conversion by source."}
-        ]
+          {
+            "category": "Sales",
+            "question": "Which vehicle models sold the most in 2024?"
+          },
+          {
+            "category": "Trends",
+            "question": "Show me the monthly sales trend."
+          },
+          {
+            "category": "Forecast",
+            "question": "Forecast sales for the next 3 months."
+          },
+          {
+            "category": "Segmentation",
+            "question": "Segment customers by spending behavior."
+          },
+          {
+            "category": "Anomalies",
+            "question": "Find unusual sales transactions."
+          },
+          {
+            "category": "Leads",
+            "question": "Analyze lead conversion by source."
+          }
+        ],
+        "insights": {
+          "forecast": [
+            {
+              "id": "count",
+              "label": "Units sold",
+              "unit": "count",
+              "table": "sales",
+              "date_column": "sale_date",
+              "agg": "count"
+            },
+            {
+              "id": "revenue",
+              "label": "Revenue",
+              "unit": "money",
+              "table": "sales",
+              "date_column": "sale_date",
+              "agg": "sum",
+              "value": "sale_price"
+            }
+          ],
+          "segments": {
+            "entity": "customer",
+            "entity_plural": "customers",
+            "table": "customers",
+            "key": "id",
+            "fact": {
+              "table": "sales",
+              "fk": "customer_id"
+            },
+            "features": [
+              {
+                "id": "num_purchases",
+                "label": "purchases",
+                "title": "How often they buy",
+                "unit": "count",
+                "agg": "count"
+              },
+              {
+                "id": "total_spend",
+                "label": "total spend",
+                "title": "How much they spend",
+                "unit": "money",
+                "agg": "sum",
+                "value": "sale_price"
+              },
+              {
+                "id": "avg_sale_price",
+                "label": "sale price",
+                "title": "What kind of car they buy",
+                "unit": "money",
+                "agg": "avg",
+                "value": "sale_price"
+              }
+            ],
+            "follow_ups": [
+              "Which 10 customers have the highest total spend?",
+              "How many customers have made more than one purchase?",
+              "What is the average sale price by vehicle make?"
+            ]
+          },
+          "anomalies": {
+            "entity": "sale",
+            "entity_plural": "sales",
+            "table": "sales",
+            "key": "id",
+            "joins": [
+              {
+                "table": "vehicles",
+                "on": [
+                  [
+                    "vehicle_id",
+                    "id"
+                  ]
+                ]
+              }
+            ],
+            "features": [
+              {
+                "id": "sale_price",
+                "label": "Sold for",
+                "unit": "money",
+                "value": "sale_price"
+              },
+              {
+                "id": "discount",
+                "label": "Discount",
+                "unit": "money",
+                "value": "discount"
+              },
+              {
+                "id": "discount_pct",
+                "label": "Discount %",
+                "unit": "ratio",
+                "value": {
+                  "div": [
+                    "discount",
+                    "vehicles.price"
+                  ]
+                }
+              },
+              {
+                "id": "listed_price",
+                "label": "Listed price",
+                "unit": "money",
+                "value": "vehicles.price"
+              },
+              {
+                "id": "cost_price",
+                "label": "Dealer cost",
+                "unit": "money",
+                "value": "vehicles.cost_price"
+              }
+            ],
+            "compare": {
+              "bars": [
+                "listed_price",
+                "sale_price"
+              ],
+              "warn_if_below": [
+                "sale_price",
+                "cost_price"
+              ],
+              "warn_label": "Sold below the dealer's cost"
+            },
+            "follow_ups": [
+              "Which sales were made below the vehicle's cost price?",
+              "List sales with a discount above 20% of the listed price."
+            ]
+          }
+        }
       }
     },
     {
@@ -61,17 +217,173 @@
           "Online orders have channel 'online'; physical store orders have channel 'in_store'."
         ],
         "table_sensitivity": {
-          "orders": 25, "order_items": 25, "returns": 20, "customers": 20,
-          "products": 20, "inventory": 15, "stores": 15
+          "orders": 25,
+          "order_items": 25,
+          "returns": 20,
+          "customers": 20,
+          "products": 20,
+          "inventory": 15,
+          "stores": 15
         },
         "suggestions": [
-          {"category": "Revenue", "question": "Which product categories brought in the most revenue in 2024?"},
-          {"category": "Trends", "question": "Show the monthly number of orders."},
-          {"category": "Stores", "question": "Compare total sales by store in 2024."},
-          {"category": "Customers", "question": "Who are the top 10 customers by total spend?"},
-          {"category": "Returns", "question": "Which products are returned most often?"},
-          {"category": "Inventory", "question": "Which products are low on stock?"}
-        ]
+          {
+            "category": "Revenue",
+            "question": "Which product categories brought in the most revenue in 2024?"
+          },
+          {
+            "category": "Trends",
+            "question": "Show the monthly number of orders."
+          },
+          {
+            "category": "Stores",
+            "question": "Compare total sales by store in 2024."
+          },
+          {
+            "category": "Customers",
+            "question": "Who are the top 10 customers by total spend?"
+          },
+          {
+            "category": "Returns",
+            "question": "Which products are returned most often?"
+          },
+          {
+            "category": "Inventory",
+            "question": "Which products are low on stock?"
+          }
+        ],
+        "insights": {
+          "forecast": [
+            {
+              "id": "orders",
+              "label": "Number of orders",
+              "unit": "count",
+              "table": "orders",
+              "date_column": "order_date",
+              "agg": "count",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "revenue",
+              "label": "Revenue",
+              "unit": "money",
+              "table": "orders",
+              "date_column": "order_date",
+              "agg": "sum",
+              "value": "total_amount",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled",
+                    "returned"
+                  ]
+                }
+              ]
+            }
+          ],
+          "segments": {
+            "entity": "customer",
+            "entity_plural": "customers",
+            "table": "customers",
+            "key": "id",
+            "fact": {
+              "table": "orders",
+              "fk": "customer_id"
+            },
+            "features": [
+              {
+                "id": "num_orders",
+                "label": "orders",
+                "title": "How often they order",
+                "unit": "count",
+                "agg": "count"
+              },
+              {
+                "id": "total_spend",
+                "label": "total spend",
+                "title": "How much they spend",
+                "unit": "money",
+                "agg": "sum",
+                "value": "total_amount"
+              },
+              {
+                "id": "avg_order_value",
+                "label": "order value",
+                "title": "Typical order size",
+                "unit": "money",
+                "agg": "avg",
+                "value": "total_amount"
+              }
+            ],
+            "follow_ups": [
+              "Who are the top 10 customers by total spend?",
+              "How many customers by loyalty tier placed more than 5 orders?",
+              "What is the average order value by store?"
+            ]
+          },
+          "anomalies": {
+            "entity": "order",
+            "entity_plural": "orders",
+            "table": "orders",
+            "key": "id",
+            "features": [
+              {
+                "id": "gross_amount",
+                "label": "Before discount",
+                "unit": "money",
+                "value": "gross_amount"
+              },
+              {
+                "id": "discount_amount",
+                "label": "Discount",
+                "unit": "money",
+                "value": "discount_amount"
+              },
+              {
+                "id": "total_amount",
+                "label": "Paid",
+                "unit": "money",
+                "value": "total_amount"
+              },
+              {
+                "id": "items_count",
+                "label": "Items",
+                "unit": "count",
+                "value": "items_count"
+              },
+              {
+                "id": "discount_pct",
+                "label": "Discount %",
+                "unit": "ratio",
+                "value": {
+                  "div": [
+                    "discount_amount",
+                    "gross_amount"
+                  ]
+                }
+              }
+            ],
+            "compare": {
+              "bars": [
+                "gross_amount",
+                "total_amount"
+              ]
+            },
+            "follow_ups": [
+              "List orders with a discount above 40% of the order value.",
+              "Which orders had the most items?"
+            ]
+          }
+        }
       }
     },
     {
@@ -97,17 +409,180 @@
           "Treatments belong to an appointment; invoices are raised for completed appointments."
         ],
         "table_sensitivity": {
-          "patients": 25, "invoices": 25, "treatments": 20, "appointments": 20,
-          "doctors": 15, "departments": 10
+          "patients": 25,
+          "invoices": 25,
+          "treatments": 20,
+          "appointments": 20,
+          "doctors": 15,
+          "departments": 10
         },
         "suggestions": [
-          {"category": "Departments", "question": "Which departments had the most appointments in 2024?"},
-          {"category": "Trends", "question": "Show the monthly number of appointments."},
-          {"category": "No-shows", "question": "What share of appointments were no-shows each year?"},
-          {"category": "Doctors", "question": "Which doctors completed the most appointments in 2024?"},
-          {"category": "Billing", "question": "What was the total invoiced amount by department in 2024?"},
-          {"category": "Teleconsults", "question": "How has the share of teleconsultations changed by year?"}
-        ]
+          {
+            "category": "Departments",
+            "question": "Which departments had the most appointments in 2024?"
+          },
+          {
+            "category": "Trends",
+            "question": "Show the monthly number of appointments."
+          },
+          {
+            "category": "No-shows",
+            "question": "What share of appointments were no-shows each year?"
+          },
+          {
+            "category": "Doctors",
+            "question": "Which doctors completed the most appointments in 2024?"
+          },
+          {
+            "category": "Billing",
+            "question": "What was the total invoiced amount by department in 2024?"
+          },
+          {
+            "category": "Teleconsults",
+            "question": "How has the share of teleconsultations changed by year?"
+          }
+        ],
+        "insights": {
+          "forecast": [
+            {
+              "id": "appointments",
+              "label": "Number of appointments",
+              "unit": "count",
+              "table": "appointments",
+              "date_column": "appointment_date",
+              "agg": "count",
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "not_in",
+                  "values": [
+                    "cancelled"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "billed",
+              "label": "Billed revenue",
+              "unit": "money",
+              "table": "invoices",
+              "date_column": "invoice_date",
+              "agg": "sum",
+              "value": "net_amount"
+            }
+          ],
+          "segments": {
+            "entity": "patient",
+            "entity_plural": "patients",
+            "table": "patients",
+            "key": "id",
+            "fact": {
+              "table": "invoices",
+              "fk": "patient_id"
+            },
+            "features": [
+              {
+                "id": "num_visits",
+                "label": "billed visits",
+                "title": "How often they visit",
+                "unit": "count",
+                "agg": "count"
+              },
+              {
+                "id": "total_billed",
+                "label": "total billed",
+                "title": "How much they are billed",
+                "unit": "money",
+                "agg": "sum",
+                "value": "gross_amount"
+              },
+              {
+                "id": "avg_bill",
+                "label": "bill",
+                "title": "Typical bill",
+                "unit": "money",
+                "agg": "avg",
+                "value": "gross_amount"
+              }
+            ],
+            "follow_ups": [
+              "Which 10 patients were billed the most in 2024?",
+              "How many patients visited more than 5 times?",
+              "What is the average bill by department?"
+            ]
+          },
+          "anomalies": {
+            "entity": "invoice",
+            "entity_plural": "invoices",
+            "table": "invoices",
+            "key": "id",
+            "features": [
+              {
+                "id": "gross_amount",
+                "label": "Billed",
+                "unit": "money",
+                "value": "gross_amount"
+              },
+              {
+                "id": "discount_amount",
+                "label": "Discount",
+                "unit": "money",
+                "value": "discount_amount"
+              },
+              {
+                "id": "insurance_covered",
+                "label": "Insurance",
+                "unit": "money",
+                "value": "insurance_covered"
+              },
+              {
+                "id": "net_amount",
+                "label": "Payable",
+                "unit": "money",
+                "value": "net_amount"
+              },
+              {
+                "id": "num_treatments",
+                "label": "Treatments",
+                "unit": "count",
+                "value": {
+                  "count_related": {
+                    "table": "treatments",
+                    "fk": "appointment_id",
+                    "local": "appointment_id"
+                  }
+                }
+              },
+              {
+                "id": "cost_per_treatment",
+                "label": "Cost per treatment",
+                "unit": "money",
+                "value": {
+                  "div": [
+                    "gross_amount",
+                    {
+                      "count_related": {
+                        "table": "treatments",
+                        "fk": "appointment_id",
+                        "local": "appointment_id"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "compare": {
+              "bars": [
+                "gross_amount",
+                "net_amount"
+              ]
+            },
+            "follow_ups": [
+              "List invoices where the discount is more than half the billed amount.",
+              "Which invoices have the highest cost per treatment?"
+            ]
+          }
+        }
       }
     },
     {
@@ -134,16 +609,196 @@
           "The index has no trading volume (daily_prices.volume is NULL for it)."
         ],
         "table_sensitivity": {
-          "trades": 25, "investors": 25, "daily_prices": 20, "dividends": 15, "instruments": 20
+          "trades": 25,
+          "investors": 25,
+          "daily_prices": 20,
+          "dividends": 15,
+          "instruments": 20
         },
         "suggestions": [
-          {"category": "Prices", "question": "Show the index's closing value at the end of each month."},
-          {"category": "Gold", "question": "How did gold's price change during March 2023?"},
-          {"category": "Companies", "question": "Which companies paid the most dividends in 2024?"},
-          {"category": "Investors", "question": "Which 10 investors traded the most by value in 2024?"},
-          {"category": "Volume", "question": "Which month had the highest trading volume?"},
-          {"category": "Sectors", "question": "List the companies by sector."}
-        ]
+          {
+            "category": "Prices",
+            "question": "Show the index's closing value at the end of each month."
+          },
+          {
+            "category": "Gold",
+            "question": "How did gold's price change during March 2023?"
+          },
+          {
+            "category": "Companies",
+            "question": "Which companies paid the most dividends in 2024?"
+          },
+          {
+            "category": "Investors",
+            "question": "Which 10 investors traded the most by value in 2024?"
+          },
+          {
+            "category": "Volume",
+            "question": "Which month had the highest trading volume?"
+          },
+          {
+            "category": "Sectors",
+            "question": "List the companies by sector."
+          }
+        ],
+        "insights": {
+          "forecast": [
+            {
+              "id": "volume",
+              "label": "Trading volume (shares)",
+              "unit": "number",
+              "table": "daily_prices",
+              "date_column": "trade_date",
+              "agg": "sum",
+              "value": "volume",
+              "filters": [
+                {
+                  "column": "volume",
+                  "op": "not_null"
+                }
+              ]
+            },
+            {
+              "id": "investor_value",
+              "label": "Value traded by investors",
+              "unit": "money",
+              "table": "trades",
+              "date_column": "trade_date",
+              "agg": "sum",
+              "value": {
+                "mul": [
+                  "price",
+                  "quantity"
+                ]
+              }
+            }
+          ],
+          "segments": {
+            "entity": "investor",
+            "entity_plural": "investors",
+            "table": "investors",
+            "key": "id",
+            "fact": {
+              "table": "trades",
+              "fk": "investor_id"
+            },
+            "features": [
+              {
+                "id": "num_trades",
+                "label": "trades",
+                "title": "How often they trade",
+                "unit": "count",
+                "agg": "count"
+              },
+              {
+                "id": "total_traded",
+                "label": "value traded",
+                "title": "How much they trade",
+                "unit": "money",
+                "agg": "sum",
+                "value": {
+                  "mul": [
+                    "price",
+                    "quantity"
+                  ]
+                }
+              },
+              {
+                "id": "avg_trade_value",
+                "label": "trade size",
+                "title": "Typical trade size",
+                "unit": "money",
+                "agg": "avg",
+                "value": {
+                  "mul": [
+                    "price",
+                    "quantity"
+                  ]
+                }
+              }
+            ],
+            "follow_ups": [
+              "Which 10 investors traded the most by value in 2024?",
+              "How many trades did each risk profile make?"
+            ]
+          },
+          "anomalies": {
+            "entity": "trade",
+            "entity_plural": "trades",
+            "table": "trades",
+            "key": "id",
+            "joins": [
+              {
+                "table": "daily_prices",
+                "on": [
+                  [
+                    "instrument_id",
+                    "instrument_id"
+                  ],
+                  [
+                    "trade_date",
+                    "trade_date"
+                  ]
+                ]
+              }
+            ],
+            "features": [
+              {
+                "id": "quantity",
+                "label": "Shares",
+                "unit": "count",
+                "value": "quantity"
+              },
+              {
+                "id": "value",
+                "label": "Trade value",
+                "unit": "money",
+                "value": {
+                  "mul": [
+                    "price",
+                    "quantity"
+                  ]
+                }
+              },
+              {
+                "id": "price_vs_market",
+                "label": "Price vs that day's close",
+                "unit": "number",
+                "value": {
+                  "div": [
+                    "price",
+                    "daily_prices.close"
+                  ]
+                }
+              },
+              {
+                "id": "brokerage_pct",
+                "label": "Brokerage %",
+                "unit": "ratio",
+                "value": {
+                  "div": [
+                    "brokerage",
+                    {
+                      "mul": [
+                        "price",
+                        "quantity"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "compare": {
+              "bars": [
+                "value"
+              ]
+            },
+            "follow_ups": [
+              "List trades whose price was more than 10% away from that day's closing price.",
+              "Which trades had the highest brokerage?"
+            ]
+          }
+        }
       }
     }
   ]

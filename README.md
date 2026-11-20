@@ -308,8 +308,12 @@ other built-in demo databases (build them first, see 1.7) or to add any PostgreS
 - **Databases added by URI** are tested before they are saved, stored encrypted, and never sent back to the browser.
   Every query runs in a read-only transaction. Data changes are only possible if you also give a write URI, or
   explicitly allow changes through the read URI.
-- **Not yet for every database:** the Overview dashboard and Insights & Forecasts still work only with the car
-  dealership. The AI Analyst and Data & Settings work with every database.
+- **Insights & Forecasts work on every database.** Each database has an *insights spec* saying what to forecast
+  (e.g. number of orders, revenue), what to group (customers, patients, investors) and which records to check for
+  unusual values. The demo databases have curated specs (in `builtin_connections.json`); a database added by URI
+  gets one proposed by the LLM. Every spec is checked against the real schema before use, and the SQL is built by
+  code from it, never written by the LLM. Without a usable spec, only a record-count forecast is offered.
+- **Not yet for every database:** the Overview dashboard still works only with the car dealership.
 - **The AI Analyst adapts to each database.** Every database has a *profile*: what business it belongs to, its
   currency, the period its data covers, business terms ("revenue means …") and suggested questions. The demo
   databases have hand-written profiles in `backend/app/builtin_connections.json`; a database added by URI gets one

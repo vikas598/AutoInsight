@@ -1,39 +1,30 @@
 """
 AutoInsight — ML Analytics Agent
 ==================================
-Orchestrates one of three deterministic ML techniques for the dealership:
+Runs one of three deterministic ML techniques on whichever database the
+session works on, as described by that database's insights spec
+(app/insights.py):
 
-    ml_forecast  → run_forecast (SARIMA → ARIMA fallback)
-    ml_cluster   → run_clustering (K-Means + silhouette)
-    ml_anomaly   → run_anomaly_detection (Isolation Forest)
+    ml_forecast  → monthly series of a spec metric → SARIMA (ARIMA fallback)
+    ml_cluster   → one row per entity, spec features → K-Means + silhouette
+    ml_anomaly   → one row per record, spec features → Isolation Forest
 
 LLM boundary (strict):
     * Intent parsing — upstream in the Supervisor
     * Narrative generation — this file, after the deterministic result
+    * Data selection, training, validation, execution — deterministic code
+      (spec → SQL in app/insights.py; models in services/ml_service.py)
 
-    * Model selection, feature engineering, training, validation, execution
-      — all deterministic code in services/ml_service.py
-
-The agent catches ML service exceptions and routes to the retry path via
-_fail() so the Supervisor can re-plan (or give up after MAX_RETRIES).
+`run_analysis()` is shared with the Insights page's direct API route.
 """
 
 from __future__ import annotations
 
 import re
 
-from app.connections import current_connection_id, get_registry
-from app.llm import chat, is_llm_available
-from app.services.ml_data_fetcher import (
-    fetch_customer_features,
-    fetch_monthly_sales,
-    fetch_sales_features,
-)
-from app.services.ml_service import (
-    run_anomaly_detection,
-    run_clustering,
-    run_forecast,
-)
+from app.insights import SpecError, anomalies, forecast, get_spec, pick_metric, segments
+from app.llm import LLMRateLimited, chat, is_llm_available
+from app.profiles import get_profile
 from app.state import MAX_RETRIES, AutoInsightState
 
 
@@ -42,223 +33,249 @@ from app.state import MAX_RETRIES, AutoInsightState
 # ===========================================================================
 # The Insights page shows these as a "Key findings" list, so every narrative
 # is a few short bullets rather than a paragraph.
-BULLET_FORMAT = """Reply with ONLY {n} bullet points — no heading, no introduction, no closing line.
+BULLET_FORMAT = """Reply with ONLY {bullets} bullet points — no heading, no introduction, no closing line.
 - Start every line with "- ".
-- At most 15 words per bullet, in plain words a dealership manager uses; no statistics jargon.
+- At most 15 words per bullet, in plain words {audience} uses; no statistics jargon.
 - Put the one key number in each bullet in **bold**."""
 
-
-FORECAST_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. A time-series forecast just completed. Summarise it for a manager.
+FORECAST_PROMPT = """You are a business analyst for {subject}. A forecast of "{metric}" just completed. Summarise it.
+{money_rule}
 
 User asked: {user_query}
 
-Model used: {model}
-In-sample RMSE: {rmse:.1f}
-Training points: {n_training}
-
-Last 6 months of actual sales:
+Last 6 recorded months of {metric}:
 {historical_tail}
 
-Forecast for the next {horizon} months:
+Forecast for the next {horizon} months (with 80% range):
 {forecast}
 
-One bullet each for: (1) the overall trend direction, (2) the biggest seasonal spike in the forecast window, (3) the predicted value for the first month ahead. Format numbers in Indian conventions where sensible. Do NOT describe the model.
+One bullet each for: (1) the overall trend direction, (2) the biggest rise or dip in the forecast window,
+(3) the predicted value for the first month ahead. Do NOT describe the model.
 
-""" + BULLET_FORMAT.format(n="3")
+""" + BULLET_FORMAT
 
-
-CLUSTER_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. A customer segmentation clustering just completed. Summarise it for a manager.
+CLUSTER_PROMPT = """You are a business analyst for {subject}. {entity_plural} were just grouped into segments by their activity. Summarise it.
+{money_rule}
 
 User asked: {user_query}
 
-Optimal k = {k}  (silhouette score {silhouette:.2f}, closer to 1 is better)
-Clustered {n_records} customers.
-
-Cluster sizes:
-{sizes}
-
-Cluster centroids (average feature values per cluster):
+{k} segments of {total} {entity_plural}. Sizes: {sizes}
+Average values per segment ({features}):
 {centroids}
 
-Describe the most important clusters in business terms — e.g. 'budget first-time buyers', 'premium repeat customers' — starting with the largest and the highest-spending; group similar clusters together rather than listing every one. Reference the actual centroid numbers. Format money as Indian Rupees using lakh/crore for large sums (₹1.5 lakh, ₹2.3 crore).
+Describe the most important segments in plain business terms, starting with the largest and the highest-value;
+group similar segments rather than listing every one. Quote the actual average numbers.
 
-""" + BULLET_FORMAT.format(n="3 or 4")
+""" + BULLET_FORMAT
 
-
-ANOMALY_NARRATIVE_PROMPT = """You are a business analyst for an automobile dealership. An Isolation Forest anomaly detection just ran on sales transactions. Summarise it for a manager.
+ANOMALY_PROMPT = """You are a business analyst for {subject}. A check for unusual {entity_plural} just ran. Summarise it.
+{money_rule}
 
 User asked: {user_query}
 
-Flagged {anomaly_count} of {total_records} records as anomalous (contamination parameter {contamination:.0%}).
+Flagged {count} of {total} {entity_plural} (the check always flags about {rate:.0%}).
+Measures compared: {features}
+Most unusual (first 5):
+{top}
 
-Most anomalous transactions (first 5, lowest score = most unusual):
-{top_anomalies}
+First bullet: how many were flagged. Next: what makes the top ones unusual, in terms of the measures above.
+Last: that they should be reviewed — unusual is not proof of an error.
 
-First bullet: how many sales were flagged. Next: what makes the top offenders unusual (unusually low sale_price for the listed_price, extreme discount_pct, etc.). Last: that the finance team should review them. Format money as Indian Rupees.
-
-""" + BULLET_FORMAT.format(n="3")
+""" + BULLET_FORMAT
 
 
 # ===========================================================================
 # Entry point — LangGraph node
 # ===========================================================================
+_INTENT_KIND = {"ml_forecast": "forecast", "ml_cluster": "segments", "ml_anomaly": "anomalies"}
+
+
 def ml_agent_node(state: AutoInsightState) -> dict:
-    """Dispatch on intent."""
-    intent = state.get("intent")
-
-    # The analyses below read dealership tables; other databases get them later
-    info = get_registry().get(current_connection_id())
-    if "insights" not in info.features:
-        msg = (f"Forecasts, customer segments and anomaly checks aren't set up for "
-               f"the {info.name} database yet. You can still ask questions about its data.")
-        return {"error": msg, "retry_count": MAX_RETRIES, "response": msg}
-
-    if intent == "ml_forecast":
-        return _handle_forecast(state)
-    if intent == "ml_cluster":
-        return _handle_cluster(state)
-    if intent == "ml_anomaly":
-        return _handle_anomaly(state)
-
-    return {
-        "error": f"ml_agent called with unexpected intent: {intent}",
-        "retry_count": state.get("retry_count", 0) + 1,
-    }
+    kind = _INTENT_KIND.get(state.get("intent") or "")
+    if kind is None:
+        return {
+            "error": f"ml_agent called with unexpected intent: {state.get('intent')}",
+            "retry_count": state.get("retry_count", 0) + 1,
+        }
+    query = state.get("user_query", "")
+    out = run_analysis(kind, user_query=query, horizon=_parse_horizon(query))
+    final = out.pop("final", False)
+    if out.get("error"):
+        out["retry_count"] = MAX_RETRIES if final else state.get("retry_count", 0) + 1
+    return out
 
 
-# ===========================================================================
-# ml_forecast
-# ===========================================================================
-def _handle_forecast(state: AutoInsightState) -> dict:
-    user_query = state.get("user_query", "")
+def run_analysis(kind: str, *, user_query: str = "", metric: str | None = None, horizon: int = 3) -> dict:
+    """
+    Run one analysis on the current database. Returns state fields
+    (ml_result, response, error); `final` marks errors a retry can't fix.
+    """
+    try:
+        spec, _problems, _source = get_spec()
+    except LLMRateLimited as e:
+        return {"error": str(e), "response": str(e), "final": True}
 
-    horizon = _parse_horizon(user_query)
-    metric = _parse_forecast_metric(user_query)
+    name = {"forecast": "Forecasts", "segments": "Segmentation", "anomalies": "Checks for unusual records"}[kind]
+    if not spec.get(kind if kind != "forecast" else "forecast"):
+        msg = (f"{name} aren't available for this database: AutoInsight couldn't find suitable data for it. "
+               "You can still ask questions about its data.")
+        return {"error": msg, "response": msg, "final": True}
 
     try:
-        df = fetch_monthly_sales(metric=metric)
-        result = run_forecast(df, horizon=horizon)
+        if kind == "forecast":
+            m = pick_metric(spec, user_query, metric)
+            result = forecast(spec, m, max(1, min(12, int(horizon))))
+            return _forecast_payload(user_query, m, result)
+        if kind == "segments":
+            return _segments_payload(user_query, spec["segments"], segments(spec))
+        return _anomalies_payload(user_query, spec["anomalies"], anomalies(spec))
+    except SpecError as e:
+        return {"error": str(e), "response": f"That analysis isn't available: {e}", "final": True}
+    except ValueError as e:                   # not enough data (ml_service guard rails)
+        return {"error": str(e), "response": f"The analysis could not run: {e}", "final": True}
     except Exception as e:
-        return _fail(state, f"Forecast failed: {e}")
+        return {"error": f"{type(e).__name__}: {e}", "response": f"The analysis failed: {e}"}
 
-    narrative = _narrate_forecast(user_query, result)
 
+# ===========================================================================
+# Payloads (what the Insights page and the chat receive)
+# ===========================================================================
+def _feature_meta(features: list[dict]) -> list[dict]:
+    return [{"id": f["id"], "label": f["label"], "title": f.get("title"), "unit": f.get("unit", "number")} for f in features]
+
+
+def _forecast_payload(user_query: str, m: dict, r: dict) -> dict:
     return {
         "ml_result": {
             "technique": "forecast",
             "summary": {
-                "model":          result["model"],
-                "metric":         metric,
-                "horizon_months": result["horizon"],
-                "rmse":           result["rmse_in_sample"],
-                "n_training":     result["n_training"],
+                "model": r["model"], "metric": m["id"], "metric_label": m["label"],
+                "unit": m.get("unit", "number"), "horizon_months": r["horizon"],
+                "rmse": r["rmse_in_sample"], "n_training": r["n_training"],
+                "note": r.get("note"), "follow_ups": m.get("follow_ups") or [],
             },
-            "chart_data": _build_forecast_chart_data(result),
-            "metrics": {"rmse_in_sample": result["rmse_in_sample"]},
+            "chart_data": _forecast_chart(r),
+            "metrics": {"rmse_in_sample": r["rmse_in_sample"]},
         },
-        "response": narrative,
+        "response": _narrate("forecast", user_query, m, r),
         "error": None,
     }
 
 
-# ===========================================================================
-# ml_cluster
-# ===========================================================================
-def _handle_cluster(state: AutoInsightState) -> dict:
-    user_query = state.get("user_query", "")
-
-    feature_cols = ["num_purchases", "total_spend", "avg_sale_price"]
-
-    try:
-        df = fetch_customer_features()
-        result = run_clustering(df, feature_cols)
-    except Exception as e:
-        return _fail(state, f"Clustering failed: {e}")
-
-    narrative = _narrate_cluster(user_query, result)
-
-    # Build chart-friendly data: one row per cluster with its centroid + size
-    chart_data = [
-        {
-            "cluster": c["cluster"],
-            "size":    c["size"],
-            **next(
-                cc["features"] for cc in result["cluster_centroids"]
-                if cc["cluster"] == c["cluster"]
-            ),
-        }
-        for c in result["cluster_sizes"]
-    ]
-
+def _segments_payload(user_query: str, s: dict, r: dict) -> dict:
+    centroid = {c["cluster"]: c["features"] for c in r["cluster_centroids"]}
+    chart = [{"cluster": c["cluster"], "size": c["size"], **centroid[c["cluster"]]} for c in r["cluster_sizes"]]
     return {
         "ml_result": {
             "technique": "cluster",
             "summary": {
-                "k":                result["optimal_k"],
-                "silhouette_score": result["silhouette_score"],
-                "n_customers":      result["n_records"],
-                "all_scores":       result["all_scores"],
+                "k": r["optimal_k"], "silhouette_score": r["silhouette_score"],
+                "n_customers": r["n_records"], "n_records": r["n_records"], "all_scores": r["all_scores"],
+                "entity": s["entity"], "entity_plural": s["entity_plural"],
+                "features": _feature_meta(s["features"]), "follow_ups": s.get("follow_ups") or [],
             },
-            "chart_data": chart_data,
-            "metrics": {"silhouette": result["silhouette_score"]},
+            "chart_data": chart,
+            "metrics": {"silhouette": r["silhouette_score"]},
         },
-        "response": narrative,
+        "response": _narrate("segments", user_query, s, r),
         "error": None,
     }
 
 
-# ===========================================================================
-# ml_anomaly
-# ===========================================================================
-def _handle_anomaly(state: AutoInsightState) -> dict:
-    user_query = state.get("user_query", "")
-
-    feature_cols = ["sale_price", "discount", "discount_pct",
-                    "listed_price", "cost_price"]
-
-    try:
-        df = fetch_sales_features()
-        result = run_anomaly_detection(df, feature_cols)
-    except Exception as e:
-        return _fail(state, f"Anomaly detection failed: {e}")
-
-    narrative = _narrate_anomaly(user_query, result)
-
-    chart_data = [
-        {
-            "sale_id":       a["label"],
-            "sale_price":    a["features"]["sale_price"],
-            "discount_pct":  a["features"]["discount_pct"],
-            "listed_price":  a["features"]["listed_price"],
-            # All model features, so a reviewer can see why a sale stood out
-            "discount":      a["features"]["discount"],
-            "cost_price":    a["features"]["cost_price"],
-            "score":         a["score"],
-        }
-        for a in result["anomalies"]
-    ]
-
+def _anomalies_payload(user_query: str, a: dict, r: dict) -> dict:
+    chart = [{"record_id": x["label"], **x["features"], "score": x["score"]} for x in r["anomalies"]]
     return {
         "ml_result": {
             "technique": "anomaly",
             "summary": {
-                "contamination":   result["contamination"],
-                "anomalies_found": result["anomaly_count"],
-                "total_records":   result["total_records"],
+                "contamination": r["contamination"], "anomalies_found": r["anomaly_count"],
+                "total_records": r["total_records"], "entity": a["entity"], "entity_plural": a["entity_plural"],
+                "features": _feature_meta(a["features"]), "compare": a.get("compare"),
+                "follow_ups": a.get("follow_ups") or [],
             },
-            "chart_data": chart_data,
-            "metrics": {"anomaly_rate": result["anomaly_rate"]},
+            "chart_data": chart,
+            "metrics": {"anomaly_rate": r["anomaly_rate"]},
         },
-        "response": narrative,
+        "response": _narrate("anomalies", user_query, a, r),
         "error": None,
     }
 
 
+def _forecast_chart(r: dict) -> list[dict]:
+    """One continuous series: 'actual' for history, 'forecast' + range for the future."""
+    rows = [{"month": h["month"], "actual": h["value"], "forecast": None, "lower": None, "upper": None}
+            for h in r["historical"]]
+    rows += [{"month": f["month"], "actual": None, "forecast": f["forecast"], "lower": f["lower"], "upper": f["upper"]}
+             for f in r["forecast"]]
+    return rows
+
+
 # ===========================================================================
-# Query parsing helpers (deterministic — no LLM)
+# Narration (the only LLM calls in this agent)
+# ===========================================================================
+def _fmt(v: float) -> str:
+    return f"{v:,.2f}" if abs(v) < 10 else f"{v:,.0f}"
+
+
+def _narrate(kind: str, user_query: str, part: dict, r: dict) -> str:
+    fallback = _simple(kind, part, r)
+    if not is_llm_available():
+        return fallback
+    p = get_profile()
+    common = {"subject": p.subject, "audience": p.audience, "money_rule": p.money_rule(), "user_query": user_query}
+    try:
+        if kind == "forecast":
+            prompt = FORECAST_PROMPT.format(
+                **common, bullets="3", metric=part["label"], horizon=r["horizon"],
+                historical_tail="\n".join(f"  {h['month']}: {_fmt(h['value'])}" for h in r["historical"][-6:]),
+                forecast="\n".join(f"  {f['month']}: {_fmt(f['forecast'])} ({_fmt(f['lower'])} to {_fmt(f['upper'])})"
+                                   for f in r["forecast"]),
+            )
+        elif kind == "segments":
+            labels = {f["id"]: f["label"] for f in part["features"]}
+            prompt = CLUSTER_PROMPT.format(
+                **common, bullets="3 or 4", entity_plural=part["entity_plural"], k=r["optimal_k"],
+                total=r["n_records"], features=", ".join(labels.values()),
+                sizes=", ".join(f"segment {c['cluster']}: {c['size']}" for c in r["cluster_sizes"]),
+                centroids="\n".join(
+                    f"  segment {c['cluster']}: " + ", ".join(f"{labels.get(k, k)}={_fmt(v)}" for k, v in c["features"].items())
+                    for c in r["cluster_centroids"]),
+            )
+        else:
+            labels = {f["id"]: f["label"] for f in part["features"]}
+            prompt = ANOMALY_PROMPT.format(
+                **common, bullets="3", entity_plural=part["entity_plural"], count=r["anomaly_count"],
+                total=r["total_records"], rate=r["contamination"], features=", ".join(labels.values()),
+                top="\n".join(
+                    f"  {part['entity']} {x['label']}: " + ", ".join(f"{labels.get(k, k)}={_fmt(v)}" for k, v in x["features"].items())
+                    for x in r["anomalies"][:5]),
+            )
+        reply = chat(messages=[{"role": "user", "content": prompt}], temperature=0.3, max_tokens=300)
+        return reply.strip() or fallback
+    except Exception:
+        return fallback
+
+
+def _simple(kind: str, s: dict, r: dict) -> str:
+    """Narratives without an LLM (or when it fails)."""
+    if kind == "forecast":
+        lines = [f"- Forecast of **{s['label'].lower()}** for the next **{r['horizon']} months**."]
+        if r["forecast"]:
+            f0 = r["forecast"][0]
+            lines.append(f"- Next month: **{_fmt(f0['forecast'])}** (likely {_fmt(f0['lower'])}–{_fmt(f0['upper'])}).")
+        return "\n".join(lines)
+    if kind == "segments":
+        return (f"- **{r['n_records']:,}** {s['entity_plural']} grouped into **{r['optimal_k']}** segments.\n"
+                f"- Groups are based on {', '.join(f['label'] for f in s['features'])}.")
+    return (f"- **{r['anomaly_count']:,}** of {r['total_records']:,} {s['entity_plural']} look unusual "
+            f"({r['anomaly_rate']:.1%}).\n- Review them; unusual is not proof of an error.")
+
+
+# ===========================================================================
+# Query parsing (deterministic — no LLM)
 # ===========================================================================
 def _parse_horizon(query: str) -> int:
-    """Extract forecast horizon in months from the user's query."""
+    """Forecast horizon in months from the user's question (default 3, max 12)."""
     q = query.lower()
     m = re.search(r"(\d+)\s*month", q)
     if m:
@@ -270,172 +287,10 @@ def _parse_horizon(query: str) -> int:
         return 3
     if "year" in q:
         return 12
-    return 3   # default
+    return 3
 
 
 def _parse_forecast_metric(query: str) -> str:
+    """Kept for older tests: 'revenue' if the question is about money, else 'count'."""
     q = query.lower()
-    if any(w in q for w in ("revenue", "rupees", "₹", "value", "turnover")):
-        return "revenue"
-    return "count"
-
-
-# ===========================================================================
-# Narration (LLM calls — the only ones in this agent)
-# ===========================================================================
-def _narrate_forecast(user_query: str, result: dict) -> str:
-    if not is_llm_available():
-        return _simple_forecast(result)
-
-    historical_tail = "\n".join(
-        f"  {h['month']}: {h['value']:.0f}"
-        for h in result["historical"][-6:]
-    )
-    forecast_str = "\n".join(
-        f"  {f['month']}: {f['forecast']:.1f}  (80% CI {f['lower']:.1f} to {f['upper']:.1f})"
-        for f in result["forecast"]
-    )
-
-    try:
-        reply = chat(
-            messages=[{
-                "role": "user",
-                "content": FORECAST_NARRATIVE_PROMPT.format(
-                    user_query=user_query,
-                    model=result["model"],
-                    rmse=result["rmse_in_sample"],
-                    n_training=result["n_training"],
-                    horizon=result["horizon"],
-                    historical_tail=historical_tail,
-                    forecast=forecast_str,
-                ),
-            }],
-            temperature=0.3,
-            max_tokens=300,
-        )
-        return reply.strip() or _simple_forecast(result)
-    except Exception:
-        return _simple_forecast(result)
-
-
-def _narrate_cluster(user_query: str, result: dict) -> str:
-    if not is_llm_available():
-        return _simple_cluster(result)
-
-    sizes = ", ".join(
-        f"cluster {c['cluster']}: {c['size']}"
-        for c in result["cluster_sizes"]
-    )
-    centroids = "\n".join(
-        f"  cluster {cc['cluster']}: " + ", ".join(
-            f"{k}={v:,.0f}" for k, v in cc["features"].items()
-        )
-        for cc in result["cluster_centroids"]
-    )
-
-    try:
-        reply = chat(
-            messages=[{
-                "role": "user",
-                "content": CLUSTER_NARRATIVE_PROMPT.format(
-                    user_query=user_query,
-                    k=result["optimal_k"],
-                    silhouette=result["silhouette_score"],
-                    n_records=result["n_records"],
-                    sizes=sizes,
-                    centroids=centroids,
-                ),
-            }],
-            temperature=0.3,
-            max_tokens=300,
-        )
-        return reply.strip() or _simple_cluster(result)
-    except Exception:
-        return _simple_cluster(result)
-
-
-def _narrate_anomaly(user_query: str, result: dict) -> str:
-    if not is_llm_available():
-        return _simple_anomaly(result)
-
-    top5 = result["anomalies"][:5]
-    top_str = "\n".join(
-        f"  sale_id={a['label']}, " + ", ".join(
-            f"{k}={v:,.2f}" for k, v in a["features"].items()
-        ) + f", score={a['score']:.3f}"
-        for a in top5
-    )
-
-    try:
-        reply = chat(
-            messages=[{
-                "role": "user",
-                "content": ANOMALY_NARRATIVE_PROMPT.format(
-                    user_query=user_query,
-                    anomaly_count=result["anomaly_count"],
-                    total_records=result["total_records"],
-                    contamination=result["contamination"],
-                    top_anomalies=top_str,
-                ),
-            }],
-            temperature=0.3,
-            max_tokens=300,
-        )
-        return reply.strip() or _simple_anomaly(result)
-    except Exception:
-        return _simple_anomaly(result)
-
-
-# ---- Fallback narratives when LLM unavailable ----
-def _simple_forecast(r: dict) -> str:
-    lines = [f"- Forecast covers the next **{r['horizon']} months**."]
-    f0 = r["forecast"][0] if r["forecast"] else None
-    if f0:
-        lines.append(f"- Next month: **{f0['forecast']:,.0f}** (likely {f0['lower']:,.0f}–{f0['upper']:,.0f}).")
-    return "\n".join(lines)
-
-
-def _simple_cluster(r: dict) -> str:
-    return (f"- **{r['n_records']}** customers grouped into **{r['optimal_k']}** segments.\n"
-            f"- Groups are based on how often customers buy and how much they spend.")
-
-
-def _simple_anomaly(r: dict) -> str:
-    return (f"- **{r['anomaly_count']}** of {r['total_records']} sales look unusual ({r['anomaly_rate']:.1%}).\n"
-            f"- The finance team should review them.")
-
-
-# ===========================================================================
-# Forecast chart data builder
-# ===========================================================================
-def _build_forecast_chart_data(result: dict) -> list[dict]:
-    """One continuous series: 'actual' for historical, 'forecast' + CI for future."""
-    chart: list[dict] = []
-    for h in result["historical"]:
-        chart.append({
-            "month":    h["month"],
-            "actual":   h["value"],
-            "forecast": None,
-            "lower":    None,
-            "upper":    None,
-        })
-    for f in result["forecast"]:
-        chart.append({
-            "month":    f["month"],
-            "actual":   None,
-            "forecast": f["forecast"],
-            "lower":    f["lower"],
-            "upper":    f["upper"],
-        })
-    return chart
-
-
-# ===========================================================================
-# Helpers
-# ===========================================================================
-def _fail(state: AutoInsightState, msg: str) -> dict:
-    return {
-        "error":       msg,
-        "retry_count": state.get("retry_count", 0) + 1,
-        "response":    f"ML analysis failed: {msg}",
-    }
+    return "revenue" if any(w in q for w in ("revenue", "rupees", "₹", "value", "turnover")) else "count"

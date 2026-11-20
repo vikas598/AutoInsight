@@ -3,25 +3,24 @@
 
 import { CircleAlert, CircleCheck } from "lucide-react";
 import type { AnalysisRun, InsightsState } from "../../hooks/useInsights";
-import { formatINRShort, formatValue } from "../../lib/format";
-import { ANALYSES } from "./AnalysisSelector";
+import { formatMeasure, formatValue } from "../../lib/format";
+import { analysisMeta } from "./AnalysisSelector";
 
 function headline(r: AnalysisRun): string {
   if (r.outcome.status !== "ok") return r.outcome.message.slice(0, 90);
   const ml = r.outcome.ml;
   switch (ml.technique) {
     case "forecast":
-      return `${ml.summary.metric === "revenue" ? "Revenue" : "Units"} · ${ml.summary.horizon_months} months · RMSE ${
-        ml.summary.metric === "revenue" ? formatINRShort(ml.summary.rmse) : formatValue(ml.summary.rmse, "number")}`;
+      return `${ml.summary.metric_label ?? "Forecast"} · ${ml.summary.horizon_months} months · typical error ${formatMeasure(ml.summary.rmse, ml.summary.unit)}`;
     case "cluster":
-      return `${ml.summary.k} segments · silhouette ${ml.summary.silhouette_score.toFixed(3)}`;
+      return `${ml.summary.k} segments of ${ml.summary.entity_plural ?? "records"} · separation ${ml.summary.silhouette_score.toFixed(2)}`;
     case "anomaly":
-      return `${ml.summary.anomalies_found} of ${formatValue(ml.summary.total_records, "count")} sales flagged`;
+      return `${ml.summary.anomalies_found} of ${formatValue(ml.summary.total_records, "count")} ${ml.summary.entity_plural ?? "records"} flagged`;
   }
 }
 
 export function RunHistory({ state }: { state: InsightsState }) {
-  const { runs, current, show } = state;
+  const { runs, current, show, cat } = state;
   if (!runs.length) return null;
 
   return (
@@ -45,7 +44,7 @@ export function RunHistory({ state }: { state: InsightsState }) {
               >
                 <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${ok ? "text-success" : "text-danger"}`} aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-ink">{ANALYSES[r.kind].title}</span>
+                  <span className="block text-sm font-medium text-ink">{analysisMeta(r.kind, cat).title}</span>
                   <span className="block truncate text-xs text-ink-muted">{headline(r)}</span>
                 </span>
                 <span className="shrink-0 text-2xs tabular-nums text-ink-muted">

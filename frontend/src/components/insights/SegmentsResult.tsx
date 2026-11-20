@@ -1,10 +1,12 @@
-// SegmentsResult — K-Means customer segments exactly as returned. Segments
-// are identified by the model's cluster number; no names or personas are
-// invented. Values per cluster are the cluster centre (the average customer).
+// SegmentsResult — K-Means segments exactly as returned. What is grouped
+// (customers, patients, investors…) and the measures used come from the
+// database's insights spec. Segments are identified by the model's cluster
+// number; no names or personas are invented. Values per cluster are the
+// cluster centre (the average member).
 
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { formatINRShort, formatValue, humanize, isNumeric } from "../../lib/format";
-import type { ChatResponse, ClusterSummary } from "../../types";
+import { formatMeasure, formatValue, humanize, isNumeric } from "../../lib/format";
+import type { ChatResponse, ClusterSummary, MeasureMeta } from "../../types";
 import { Caveat, FollowUps, Interpretation, KeyFindings, SectionTitle, StatStrip } from "./ResultParts";
 
 interface Props {
@@ -13,23 +15,7 @@ interface Props {
   onAsk: (q: string) => void;
 }
 
-const money = (k: string) => /spend|price/.test(k);
-
-// Readable names for the clustering features (ml_agent: num_purchases,
-// total_spend, avg_sale_price); anything else falls back to humanize()
-const FEATURE_LABEL: Record<string, string> = {
-  num_purchases: "purchases",
-  total_spend: "total spend",
-  avg_sale_price: "sale price",
-};
-const label = (f: string) => FEATURE_LABEL[f] ?? humanize(f).toLowerCase();
-
-// Plain-language question each bar chart answers
-const FEATURE_TITLE: Record<string, { title: string; sub: string }> = {
-  total_spend: { title: "How much they spend", sub: "Average total spend per customer" },
-  num_purchases: { title: "How often they buy", sub: "Average number of purchases per customer" },
-  avg_sale_price: { title: "What kind of car they buy", sub: "Average price of the cars they bought" },
-};
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 interface BarRow { name: string; value: number }
 
@@ -90,6 +76,14 @@ function SegmentBars({ title, sub, data, format }: {
 export function SegmentsResult({ response, summary, onAsk }: Props) {
   const rows = (response.chart_config?.data ?? []) as Record<string, unknown>[];
   const features = rows.length ? Object.keys(rows[0]).filter((k) => k !== "cluster" && k !== "size") : [];
+  // Names, chart titles and units from the spec (older results: from the key)
+  const metaOf = (f: string): MeasureMeta =>
+    summary.features?.find((m) => m.id === f) ?? { id: f, label: humanize(f).toLowerCase(), unit: /spend|price|amount/.test(f) ? "money" : "number" };
+  const label = (f: string) => metaOf(f).label;
+  const fmt = (f: string, v: unknown) => formatMeasure(v, metaOf(f).unit);
+  const entity = summary.entity ?? "customer";
+  const plural = summary.entity_plural ?? "customers";
+  const n = summary.n_records ?? summary.n_customers;
   // Segment-number order. Charts list top-down, so descending puts Segment 0 at
   // the bottom and the highest number at the top; the table reads 0 → n.
   const chartOrder = [...rows].sort((a, b) => Number(b.cluster) - Number(a.cluster));
@@ -108,7 +102,7 @@ export function SegmentsResult({ response, summary, onAsk }: Props) {
 
       <StatStrip stats={[
         { label: "Segments found", value: String(summary.k), hint: `Best of k = ${scores[0]?.k ?? "?"}–${scores[scores.length - 1]?.k ?? "?"} tried` },
-        { label: "Customers grouped", value: formatValue(summary.n_customers, "count"), hint: "With at least one purchase" },
+        { label: `${cap(plural)} grouped`, value: formatValue(n, "count"), hint: "With any recorded activity" },
         { label: "Separation score", value: summary.silhouette_score.toFixed(2), hint: "Higher = clearer groups" },
         { label: "Based on", value: `${features.length} measures`, hint: features.map(label).join(", ") },
       ]} />
@@ -126,18 +120,18 @@ export function SegmentsResult({ response, summary, onAsk }: Props) {
         <SectionTitle sub="Each bar is one segment, numbered from Segment 0 at the bottom upwards">Compare the segments</SectionTitle>
         <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
           <SegmentBars
-            title="How many customers"
-            sub="Customers in each segment"
+            title={`How many ${plural}`}
+            sub={`${cap(plural)} in each segment`}
             data={chartOrder.map((r) => ({ name: `Segment ${r.cluster}`, value: Number(r.size) }))}
             format={(v) => formatValue(v, "count")}
           />
           {features.map((f) => (
             <SegmentBars
               key={f}
-              title={FEATURE_TITLE[f]?.title ?? `Average ${label(f)}`}
-              sub={FEATURE_TITLE[f]?.sub ?? `Average ${label(f)} per customer`}
+              title={metaOf(f).title ?? `Average ${label(f)}`}
+              sub={`Average ${label(f)} per ${entity}`}
               data={chartOrder.map((r) => ({ name: `Segment ${r.cluster}`, value: Number(r[f]) }))}
-              format={(v) => (money(f) ? formatINRShort(v) : formatValue(v, "number"))}
+              format={(v) => fmt(f, v)}
             />
           ))}
         </div>
@@ -174,13 +168,13 @@ export function SegmentsResult({ response, summary, onAsk }: Props) {
       )}
 
       <section aria-label="Segment details">
-        <SectionTitle sub="Values are each segment’s average customer">Segment details</SectionTitle>
+        <SectionTitle sub={`Values are each segment's average ${entity}`}>Segment details</SectionTitle>
         <div className="card overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="bg-surface-sunken text-xs text-ink-secondary">
               <tr>
                 <th scope="col" className="px-4 py-2.5 text-left font-semibold">Segment</th>
-                <th scope="col" className="px-4 py-2.5 text-right font-semibold">Customers</th>
+                <th scope="col" className="px-4 py-2.5 text-right font-semibold">{cap(plural)}</th>
                 <th scope="col" className="px-4 py-2.5 text-right font-semibold">Share</th>
                 {features.map((f) => (
                   <th key={f} scope="col" className="whitespace-nowrap px-4 py-2.5 text-right font-semibold">Avg. {label(f)}</th>
@@ -197,7 +191,7 @@ export function SegmentsResult({ response, summary, onAsk }: Props) {
                   </td>
                   {features.map((f) => (
                     <td key={f} className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-secondary">
-                      {isNumeric(r[f]) ? (money(f) ? formatINRShort(r[f] as number) : formatValue(r[f], "number")) : "—"}
+                      {isNumeric(r[f]) ? fmt(f, r[f]) : "—"}
                     </td>
                   ))}
                 </tr>
@@ -208,16 +202,15 @@ export function SegmentsResult({ response, summary, onAsk }: Props) {
       </section>
 
       <Interpretation points={[
-        <>Groups customers only by {features.map(label).join(", ")} — not location or vehicle bought.</>,
-        <>Segment figures are averages; individual customers vary.</>,
+        <>Groups {plural} only by {features.map(label).join(", ")} — nothing else about them.</>,
+        <>Segment figures are averages; individual {plural} vary.</>,
         <>Segment numbers are just labels, with no order or meaning.</>,
-        <>Customers with no purchases are left out.</>,
+        <>{cap(plural)} with no recorded activity are left out.</>,
       ]} />
 
-      <FollowUps onAsk={onAsk} questions={[
-        "Which 10 customers have the highest total spend?",
-        "How many customers have made more than one purchase?",
-        "What is the average sale price by vehicle make?",
+      <FollowUps onAsk={onAsk} questions={summary.follow_ups?.length ? summary.follow_ups : [
+        `Which 10 ${plural} have the highest ${features[1] ? label(features[1]) : "activity"}?`,
+        `How many ${plural} are there in total?`,
       ]} />
     </div>
   );

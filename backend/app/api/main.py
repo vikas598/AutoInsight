@@ -20,6 +20,8 @@ Per database ({id} = connection id, e.g. dealership, retail):
     GET  /api/db/{id}/schema/tables/{t}/preview   — first rows of one table (read-only)
     GET  /api/db/{id}/system/status               — non-secret system & config status
     GET  /api/db/{id}/profile                     — what the AI Analyst knows about it (app/profiles.py)
+    GET  /api/db/{id}/insights                    — which analyses it supports (app/insights.py)
+    POST /api/db/{id}/insights/run                — run a forecast / segmentation / anomaly check
     GET  /api/db/{id}/dashboard/overview?period=P — Overview aggregates (where available)
     POST /api/db/{id}/chat                        — send a query, get a response
 
@@ -76,7 +78,11 @@ from app.connections import (
     get_registry,
     use_connection,
 )
+from app.agents.ml_agent import run_analysis
 from app.graph import build_graph
+from app.insights import catalog as insights_catalog
+from app.insights import get_spec
+from app.llm import LLMRateLimited
 from app.profiles import get_profile
 from app.services.app_store import DEFAULT_CONNECTION_ID, get_checkpointer, get_session_history
 from app.services.approval_queue import list_pending, pending_state, session_lock, thread_exists
@@ -182,6 +188,12 @@ class SignUpRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(..., max_length=320)
     password: str = Field(..., max_length=256)
+
+
+class InsightRunRequest(BaseModel):
+    kind: str = Field(..., description="'forecast', 'segments' or 'anomalies'")
+    metric: Optional[str] = Field(None, max_length=41, description="Forecast metric id (default: the first).")
+    horizon: int = Field(3, ge=1, le=12, description="Forecast horizon in months.")
 
 
 class RoleRequest(BaseModel):
@@ -460,6 +472,53 @@ def api_profile(connection_id: str) -> dict:
             return get_profile().public()
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="The database is unavailable.")
+
+
+@app.get("/api/db/{connection_id}/insights")
+def api_insights(connection_id: str) -> dict:
+    """
+    The analyses this database supports, with their labels and units: curated
+    for the built-ins, proposed by the LLM (and validated) for databases added
+    by URI, or a minimal derived one.
+    """
+    _connected(connection_id)
+    with use_connection(connection_id):
+        try:
+            spec, problems, source = get_spec()
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="The database is unavailable.")
+        except LLMRateLimited as e:
+            raise HTTPException(status_code=429, detail=str(e))
+    return {**insights_catalog(spec), "source": source, "problems": problems}
+
+
+@app.post("/api/db/{connection_id}/insights/run", response_model=ChatResponse)
+def api_run_insight(connection_id: str, req: InsightRunRequest) -> ChatResponse:
+    """
+    Run one analysis directly (no chat session, no intent classification):
+    the result has the same shape as an ML answer in the AI Analyst.
+    """
+    if req.kind not in ("forecast", "segments", "anomalies"):
+        raise HTTPException(status_code=400, detail="kind must be 'forecast', 'segments' or 'anomalies'")
+    _connected(connection_id)
+    intent = {"forecast": "ml_forecast", "segments": "ml_cluster", "anomalies": "ml_anomaly"}[req.kind]
+    with use_connection(connection_id):
+        try:
+            out = run_analysis(req.kind, metric=req.metric, horizon=req.horizon)
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="The database is unavailable.")
+    out.pop("final", None)
+    state = {"intent": intent, "connection_id": connection_id, **out}
+    return ChatResponse(
+        session_id="",
+        connection_id=connection_id,
+        status="error" if out.get("error") else "complete",
+        intent=intent,
+        response=out.get("response"),
+        chart_config=get_visualization_service().generate_chart_config(state) if out.get("ml_result") else None,
+        ml_result=out.get("ml_result"),
+        error=out.get("error"),
+    )
 
 
 @app.get("/api/db/{connection_id}/dashboard/overview")
