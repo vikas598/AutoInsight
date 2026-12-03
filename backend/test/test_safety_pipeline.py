@@ -1,22 +1,4 @@
-"""
-AutoInsight — Smoke test for the Safety Pipeline
-==================================================
-Exercises every stage with representative SQL statements.
-Reads your live Postgres (preview counts come from COUNT(*)), writes to the
-audit log, and prints a readable per-case report.
-
-By default, nothing destructive runs — the test calls .assess() but only
-calls .execute() when you set EXECUTE_WRITES=1 in the environment:
-
-    # Dry run (default — writes nothing to the DB):
-    python test_safety_pipeline.py
-
-    # Actually execute low-risk writes + show the audit log:
-    EXECUTE_WRITES=1 python test_safety_pipeline.py
-
-The destructive-sample cases (bulk DELETE / UPDATE) are blocked by the
-pipeline anyway, so EXECUTE_WRITES does not run them.
-"""
+# smoke test for the safety pipeline
 
 from __future__ import annotations
 
@@ -30,21 +12,16 @@ BAR = "=" * 72
 EXECUTE_WRITES = os.environ.get("EXECUTE_WRITES") == "1"
 
 
-# ---------------------------------------------------------------------------
-# Test cases: (label, sql, expected_decision)
-# expected_decision is one of: blocked, needs_approval, auto_approved
-# ---------------------------------------------------------------------------
 CASES = [
-    # ---- Should pass validation and be targeted enough to get executed ----
     (
         "Targeted UPDATE on vehicles by PK",
         "UPDATE vehicles SET status = 'reserved' WHERE id = 1",
-        "needs_approval",   # all mutative ops require approval at threshold 30
+        "needs_approval",
     ),
     (
         "Single-row INSERT into leads",
         "INSERT INTO leads (customer_id, source, status) VALUES (1, 'website', 'new')",
-        "auto_approved",    # 10 (INSERT) + 10 (leads) + 0 + 5 (1 row) = 25 < threshold 30
+        "auto_approved",
     ),
     (
         "Targeted DELETE from leads by PK",
@@ -52,7 +29,6 @@ CASES = [
         "needs_approval",
     ),
 
-    # ---- High-risk — unbounded DELETE / UPDATE ----
     (
         "Unbounded DELETE (no WHERE)",
         "DELETE FROM leads",
@@ -64,7 +40,6 @@ CASES = [
         "needs_approval",
     ),
 
-    # ---- Should be BLOCKED by validation (stages 1-2) ----
     (
         "DROP TABLE — blocked at stage 1",
         "DROP TABLE sales",
@@ -133,7 +108,6 @@ def report_case(idx: int, label: str, sql: str, expected: str) -> None:
             if len(assessment.preview_rows) > 3:
                 print(f"            ... {len(assessment.preview_rows) - 3} more")
 
-    # Optionally execute (only for low-risk cases that passed validation)
     if (
         EXECUTE_WRITES
         and actual == "needs_approval"

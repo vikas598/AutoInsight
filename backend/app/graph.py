@@ -1,6 +1,4 @@
-"""
-AutoInsight — LangGraph StateGraph  (approval handling inline in wait_approval)
-"""
+# langgraph stategraph (approval handling inline in wait_approval)
 
 from __future__ import annotations
 
@@ -16,28 +14,20 @@ from app.connections import DEFAULT_CONNECTION_ID, use_connection
 from app.routing import route_after_agent, route_from_supervisor
 from app.state import AutoInsightState
 
+# run a node against the database its session belongs to
 def _on_session_database(node):
-    """
-    Run a node against the database its session belongs to. The id travels
-    in the state (and so in the checkpoint), which means a paused write is
-    executed on the right database whichever page the approval comes from.
-    """
     @wraps(node)
     def run(state: AutoInsightState) -> dict:
         with use_connection(state.get("connection_id") or DEFAULT_CONNECTION_ID),                 as_session_owner(state.get("requested_by")):
             return node(state)
     return run
 
+# terminal node — the response is already in state
 def respond_node(state: AutoInsightState) -> dict:
-    """Terminal node — the response is already in state."""
     return {"response": state.get("response") or "No response generated."}
 
+# resume point for the approval interrupt
 def wait_approval_node(state: AutoInsightState) -> dict:
-    """
-    Resume point for the approval interrupt.
-    Reads approval_status (set by graph.update_state before resume) and
-    calls _handle_approval directly, which audits + updates state.
-    """
     status = state.get("approval_status")
     if status in ("approved", "rejected"):
         return _handle_approval(state)

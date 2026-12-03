@@ -1,22 +1,4 @@
-"""
-AutoInsight — Visualization Service
-=====================================
-Two outputs:
-
-    1. CHART CONFIG — JSON ready for Recharts in the frontend.
-       Rule-based chart-type picker (no LLM) that inspects the state's
-       query_result or ml_result and decides line vs bar vs scatter vs KPI.
-
-    2. PDF REPORT — ReportLab-based report builder that renders a session's
-       queries, SQL, narratives, and embedded chart images into one shareable
-       PDF for a dealership manager.
-
-The frontend reads the chart config. The user can click "Export report" to
-get a PDF built via build_pdf_report.
-
-Dependencies:
-    pip install reportlab matplotlib
-"""
+# visualization service
 
 from __future__ import annotations
 
@@ -29,36 +11,10 @@ from typing import Any
 from app.state import AutoInsightState, QueryResult, VizConfig
 
 
-# ===========================================================================
-# Chart-type decision rules
-# ===========================================================================
-#
-# For an SQL query_result, we look at (columns, rows) and apply these rules
-# in order. First match wins:
-#
-#   1. row_count == 0                     → "empty"
-#   2. 1 row and 1 numeric column          → "kpi"
-#   3. First column looks like a date      → "line"      (time-series)
-#   4. First column categorical,
-#      has 1-2 numeric columns             → "bar"
-#   5. First column categorical,
-#      multi numeric columns               → "grouped_bar"
-#   6. Anything else                       → "table"
-#
-# For an ML result, we switch on `technique`:
-#
-#   forecast  → "forecast_line"  (actual + forecast + CI band)
-#   cluster   → "scatter"        (first two centroid features)
-#   anomaly   → "scatter"        (sale_price vs discount_pct)
-#
-
-
-# Column names that look like dates/times
 _DATE_LIKE_NAMES = {"month", "date", "day", "year", "quarter", "week",
                     "created_at", "sale_date", "service_date", "expense_date",
                     "logged_at", "updated_at", "hire_date"}
 
-# Column names that are likely identifiers (not interesting to plot)
 _ID_LIKE_NAMES = {"id", "pk", "uuid"}
 
 
@@ -67,7 +23,6 @@ def _is_datelike(col_name: str, sample_value: Any) -> bool:
     if any(name == dn or name.endswith("_" + dn) or name.startswith(dn + "_")
            for dn in _DATE_LIKE_NAMES):
         return True
-    # String that looks like YYYY-MM-DD or YYYY-MM
     if isinstance(sample_value, str):
         if re.match(r"^\d{4}-\d{2}(-\d{2})?$", sample_value):
             return True
@@ -78,8 +33,8 @@ def _is_numeric(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+# rule-based chart picker for an SQL query_result
 def _detect_sql_chart(result: QueryResult) -> VizConfig:
-    """Rule-based chart picker for an SQL query_result."""
     columns = result.get("columns") or []
     rows = result.get("rows") or []
     row_count = result.get("row_count", 0)
@@ -87,13 +42,10 @@ def _detect_sql_chart(result: QueryResult) -> VizConfig:
     if row_count == 0 or not columns or not rows:
         return VizConfig(chart_type="table", data=[], x_key="", y_keys=[], title="No results")
 
-    # Convert rows to list of dicts for Recharts
     records = [dict(zip(columns, r)) for r in rows]
 
-    # Numeric columns
     numeric_cols = [c for c in columns if _is_numeric(rows[0][columns.index(c)])]
 
-    # ---- Rule 2: single-row single-value → KPI tile ----
     if row_count == 1 and len(numeric_cols) == 1 and len(columns) == 1:
         return VizConfig(
             chart_type="kpi",
@@ -103,7 +55,6 @@ def _detect_sql_chart(result: QueryResult) -> VizConfig:
             title=columns[0].replace("_", " ").title(),
         )
 
-    # ---- Rule 3: time-series ----
     if _is_datelike(columns[0], rows[0][0]) and numeric_cols:
         return VizConfig(
             chart_type="line",
@@ -113,7 +64,6 @@ def _detect_sql_chart(result: QueryResult) -> VizConfig:
             title=f"{', '.join(numeric_cols)} over {columns[0]}",
         )
 
-    # ---- Rule 4+5: categorical first column + numeric ----
     first_is_cat = not _is_numeric(rows[0][0]) and not _is_datelike(columns[0], rows[0][0])
     if first_is_cat and numeric_cols:
         chart_type = "bar" if len(numeric_cols) == 1 else "grouped_bar"
@@ -125,7 +75,6 @@ def _detect_sql_chart(result: QueryResult) -> VizConfig:
             title=f"{', '.join(numeric_cols)} by {columns[0]}",
         )
 
-    # ---- Rule 6: fallback to table ----
     return VizConfig(
         chart_type="table",
         data=records,
@@ -135,8 +84,8 @@ def _detect_sql_chart(result: QueryResult) -> VizConfig:
     )
 
 
+# chart picker for ML results — switch on technique
 def _detect_ml_chart(ml_result: dict) -> VizConfig:
-    """Chart picker for ML results — switch on technique."""
     technique = ml_result.get("technique", "")
     chart_data = ml_result.get("chart_data") or []
 
@@ -175,17 +124,8 @@ def _detect_ml_chart(ml_result: dict) -> VizConfig:
     return VizConfig(chart_type="table", data=chart_data, x_key="", y_keys=[], title="ML result")
 
 
-# ===========================================================================
-# Public — chart config generation
-# ===========================================================================
+# decide a chart config for the current state
 def generate_chart_config(state: AutoInsightState) -> VizConfig:
-    """
-    Decide a chart config for the current state. Order of precedence:
-
-        1. ml_result present      → ML chart (forecast/cluster/anomaly)
-        2. query_result has rows  → SQL chart
-        3. nothing                → empty table
-    """
     ml_result = state.get("ml_result") or {}
     if ml_result.get("technique"):
         return _detect_ml_chart(ml_result)
@@ -197,16 +137,8 @@ def generate_chart_config(state: AutoInsightState) -> VizConfig:
     return VizConfig(chart_type="table", data=[], x_key="", y_keys=[], title="No result")
 
 
-# ===========================================================================
-# PDF Report Builder
-# ===========================================================================
+# render a VizConfig as a PNG via matplotlib
 def _render_chart_png(viz: VizConfig) -> bytes | None:
-    """
-    Render a VizConfig as a PNG via matplotlib.
-
-    Returns None if the chart type can't be rendered (empty, kpi — those
-    show as text instead).
-    """
     chart_type = viz.get("chart_type")
     data = viz.get("data") or []
 
@@ -241,7 +173,6 @@ def _render_chart_png(viz: VizConfig) -> bytes | None:
             ax.plot(months, forecasts, marker="s", label="Forecast", linewidth=2, color="#ef4444", linestyle="--")
             lb = [l if l is not None else None for l in lowers]
             ub = [u if u is not None else None for u in uppers]
-            # Draw CI band where both exist
             ci_months = [m for m, l, u in zip(months, lb, ub) if l is not None and u is not None]
             ci_lower = [l for l in lb if l is not None]
             ci_upper = [u for u in ub if u is not None]
@@ -290,22 +221,13 @@ def _render_chart_png(viz: VizConfig) -> bytes | None:
         return None
 
 
+# build a PDF report from a list of session entries
 def build_pdf_report(
     sessions: list[dict[str, Any]],
     output_path: str | Path,
     *,
     title: str = "AutoInsight — Session Report",
 ) -> Path:
-    """
-    Build a PDF report from a list of session entries.
-
-    Each entry is a dict with:
-        - user_query   : str
-        - response     : str          (narrative)
-        - sql_query    : str (opt)    (shown if non-empty)
-        - viz_config   : VizConfig    (used to render a chart)
-        - row_count    : int (opt)    (shown in meta)
-    """
     try:
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -342,7 +264,6 @@ def build_pdf_report(
 
     story: list[Any] = []
 
-    # Cover
     story.append(Paragraph(title, styles["Title"]))
     story.append(Paragraph(
         f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} · "
@@ -351,7 +272,6 @@ def build_pdf_report(
     ))
     story.append(Spacer(1, 8 * mm))
 
-    # One section per session entry
     for idx, s in enumerate(sessions, start=1):
         story.append(Paragraph(
             f"<b>Q{idx}.</b> {_escape(s.get('user_query', '—'))}",
@@ -383,7 +303,6 @@ def build_pdf_report(
 
         story.append(Spacer(1, 6 * mm))
 
-        # Page break every 2 entries
         if idx % 2 == 0 and idx != len(sessions):
             story.append(PageBreak())
 
@@ -391,19 +310,16 @@ def build_pdf_report(
     return output_path
 
 
+# escape HTML-ish characters for ReportLab Paragraphs
 def _escape(text: str) -> str:
-    """Escape HTML-ish characters for ReportLab Paragraphs."""
     return (text
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;"))
 
 
-# ===========================================================================
-# Service class
-# ===========================================================================
+# public API — one method per output type
 class VisualizationService:
-    """Public API — one method per output type."""
 
     def generate_chart_config(self, state: AutoInsightState) -> VizConfig:
         return generate_chart_config(state)
@@ -418,7 +334,6 @@ class VisualizationService:
         return build_pdf_report(sessions, output_path, title=title)
 
 
-# Module-level singleton
 _viz_service: VisualizationService | None = None
 
 

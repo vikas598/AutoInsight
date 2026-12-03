@@ -1,26 +1,4 @@
-"""
-AutoInsight — Test for the Action Center backend
-=================================================
-Exercises the real approval path through the HTTP API:
-
-  1. GET /api/approvals/pending reads paused writes from the LangGraph
-     checkpointer, with the same assessment the chat response carried.
-  2. Rejecting resumes the graph (update_state as_node="supervisor" +
-     invoke(None)), audits "rejected", leaves the database unchanged and
-     removes the item from the queue.
-  3. A second decision on an already-decided session is refused (409) and
-     executes nothing — previously it would have re-run the write.
-  4. Two simultaneous approvals for one session: exactly one executes.
-  5. Unknown session -> 404; invalid decision -> 400.
-
-Database impact: the only write that is approved is a no-op — setting
-vehicle 1 (already 'reserved') to 'reserved'. It is approved only if the
-proposed SQL is exactly that single-row UPDATE; otherwise it is rejected.
-The DB trigger refreshes that row's updated_at. Each run appends audit lines.
-
-Requires a configured LLM and the database. Run from backend/:
-    python test/test_action_center.py
-"""
+# test for the action center backend
 
 from __future__ import annotations
 
@@ -81,7 +59,6 @@ def main() -> int:
     print("\nQueue starts empty in a fresh process")
     check("no pending approvals", pending_ids() == [])
 
-    # ---- 1 + 2: propose, list, reject ----
     print("\nPropose a change to vehicle 2, then reject it")
     before_status = status_of(2)
     res = propose("Set the status of vehicle 2 to reserved")
@@ -108,14 +85,12 @@ def main() -> int:
           audit_count() == n_audit + 1 and tail["decision"] == "rejected" and tail["executed"] is False and tail["session_id"] == sid)
     check("removed from queue", sid not in pending_ids())
 
-    # ---- 3: repeated decision refused ----
     print("\nA second decision on the decided session")
     n_audit = audit_count()
     r = client.post(f"/api/approve/{sid}", json={"decision": "approved", "approved_by": "test-action-center"})
     check("second decision -> 409", r.status_code == 409, r.json().get("detail", ""))
     check("nothing executed or audited", audit_count() == n_audit and status_of(2) == before_status)
 
-    # ---- 4: concurrent approvals execute once ----
     print("\nTwo simultaneous approvals for one session (no-op change)")
     res = propose("Set the status of vehicle 1 to reserved")
     sid = res["session_id"]
@@ -149,7 +124,6 @@ def main() -> int:
         check("approved + executed, 1 row", tail["decision"] == "approved" and tail["executed"] is True and tail["affected_rows"] == 1)
         check("vehicle 1 still reserved", status_of(1) == "reserved")
 
-    # ---- 5: validation ----
     print("\nValidation")
     r = client.post("/api/approve/does-not-exist", json={"decision": "approved"})
     check("unknown session -> 404", r.status_code == 404)

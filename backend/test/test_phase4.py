@@ -1,19 +1,4 @@
-"""
-AutoInsight — Insights on every database (Phase 4)
-====================================================
-In-process (TestClient, throwaway app store). Needs the four built-in demo
-databases; works without an LLM (narratives then fall back to plain text).
-
-  * the insights catalog of each built-in database
-  * every analysis runs on every built-in database through
-    POST /api/db/{id}/insights/run, with labels, units and entities from
-    its spec, and charts titled accordingly
-  * the spec validator drops what doesn't fit the schema, with a reason
-  * forecast metric picking from a question
-
-Run from backend/:
-    PYTHONPATH=. python test/test_phase4.py
-"""
+# insights on every database (phase 4)
 import sys
 import warnings
 
@@ -82,7 +67,6 @@ check("unknown kind refused", client.post("/api/db/retail/insights/run", json={"
 check("unknown metric explained", client.post("/api/db/retail/insights/run",
       json={"kind": "forecast", "metric": "nope"}).json().get("status") == "error")
 
-# ---- Validator -------------------------------------------------------------------
 from app.connections import use_connection  # noqa: E402
 from app.insights import pick_metric, validate  # noqa: E402
 from app.services.schema_service import get_schema_service  # noqa: E402

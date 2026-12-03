@@ -1,36 +1,4 @@
-"""
-AutoInsight — Schema Service
-=============================
-Three-stage pipeline that turns a live Postgres schema into something an LLM
-can usefully read. Works on any PostgreSQL database, not just the demos:
-
-    1. DISCOVERY   pg_catalog + SQLAlchemy Inspector, across every schema the
-                   read login may SELECT from (not only `public`)
-                   → tables and views, columns, types, PKs, FKs, CHECK enums,
-                     row counts, plus a light profile of the data:
-                       * sample values of categorical text columns (a column
-                         with few distinct values, never contact details)
-                       * the earliest / latest value of date columns
-
-    2. ENRICHMENT  LLM adds one-line descriptions per table and column, in
-                   batches so large schemas fit. Without an LLM: hand-written
-                   descriptions for the dealership, generic ones elsewhere.
-
-    3. INJECTION   Compact markdown for the LLM prompt. For databases with
-                   many tables, only the tables relevant to the question are
-                   described in full (see select_tables); the rest are listed
-                   by name.
-
-Table names: a table in `public` is keyed by its bare name (`orders`); a
-table in any other schema by `schema.table` (`sales.orders`). The same key is
-used in prompts, validation and the Safety Pipeline.
-
-The SchemaService class caches the output of 1+2 (one instance per database;
-the schema does not change between queries), and exposes `.get_schema_text()`
-for the SQL agent and `.validate_references(sql)` for the Safety Pipeline.
-
-Cache invalidation: call `.invalidate()` after any DDL change.
-"""
+# schema service
 
 from __future__ import annotations
 
@@ -47,15 +15,13 @@ from sqlalchemy.sql import sqltypes
 from app.db import get_connection_manager
 from app.llm import chat, is_llm_available
 
-# Discovery limits — keep a huge database from stalling the first request
-MAX_TABLES = 300               # relations described at all
-MAX_PROFILED_TABLES = 80       # relations whose data is sampled
-SAMPLE_ROWS = 2000             # rows read per table to find categorical values
-MAX_CATEGORIES = 12            # a text column with more distinct values isn't categorical
-EXACT_COUNT_BELOW = 200_000    # larger tables use the planner's estimate
-PROMPT_FULL_TABLES = 30        # above this, only relevant tables are described in full
+MAX_TABLES = 300
+MAX_PROFILED_TABLES = 80
+SAMPLE_ROWS = 2000
+MAX_CATEGORIES = 12
+EXACT_COUNT_BELOW = 200_000
+PROMPT_FULL_TABLES = 30
 
-# Contact details and secrets are never sampled (samples are sent to the LLM)
 _PRIVATE_COLUMN = re.compile(
     r"(e_?mail|phone|mobile|address|street|password|passwd|secret|token|ssn|aadhaar|"
     r"pan_?(no|number)?$|dob$|birth|ip_?addr|card_?(no|number))",
@@ -64,9 +30,6 @@ _PRIVATE_COLUMN = re.compile(
 _PERSON_NAME = re.compile(r"^(name|first_?name|last_?name|full_?name|middle_?name)$", re.IGNORECASE)
 
 
-# ===========================================================================
-# Dataclasses — the shape of a discovered + enriched schema
-# ===========================================================================
 @dataclass
 class ColumnInfo:
     name: str
@@ -74,10 +37,10 @@ class ColumnInfo:
     nullable: bool
     primary_key: bool = False
     default: str | None = None
-    description: str = ""                                  # filled by enrichment
-    check_values: list[str] = field(default_factory=list)  # from CHECK constraints
-    samples: list[str] = field(default_factory=list)       # categorical values seen
-    value_range: tuple[str, str] | None = None             # (earliest, latest) for dates
+    description: str = ""
+    check_values: list[str] = field(default_factory=list)
+    samples: list[str] = field(default_factory=list)
+    value_range: tuple[str, str] | None = None
 
 
 @dataclass
@@ -89,15 +52,15 @@ class ForeignKeyInfo:
 
 @dataclass
 class TableInfo:
-    name: str                       # key: "orders", or "sales.orders" outside public
+    name: str
     columns: list[ColumnInfo]
     foreign_keys: list[ForeignKeyInfo]
     primary_key: list[str]
     row_count: int = 0
-    description: str = ""           # filled by enrichment
+    description: str = ""
     schema: str = "public"
-    relname: str = ""               # name inside its schema
-    kind: str = "table"             # "table" | "view"
+    relname: str = ""
+    kind: str = "table"
     row_count_estimated: bool = False
 
     def __post_init__(self) -> None:
@@ -120,13 +83,13 @@ class Schema:
         return sum(t.row_count for t in self.tables.values())
 
 
+# the key a relation is known by: bare in public, schema-qualified elsewhere
 def table_key(schema: str | None, name: str) -> str:
-    """The key a relation is known by: bare in public, schema-qualified elsewhere."""
     return name if schema in (None, "", "public") else f"{schema}.{name}"
 
 
+# safely quoted `"schema"."table"` for building SQL
 def quote_table(table: TableInfo, engine: Engine | None = None) -> str:
-    """Safely quoted `"schema"."table"` for building SQL."""
     def q(ident: str) -> str:
         if engine is not None:
             return engine.dialect.identifier_preparer.quote_identifier(ident)
@@ -134,9 +97,6 @@ def quote_table(table: TableInfo, engine: Engine | None = None) -> str:
     return f"{q(table.schema)}.{q(table.relname)}"
 
 
-# ===========================================================================
-# STAGE 1 — Discovery
-# ===========================================================================
 _SQL_RELATIONS = text(r"""
     SELECT n.nspname AS schema_name, c.relname AS rel_name, c.relkind AS rel_kind,
            c.reltuples::bigint AS estimate
@@ -152,8 +112,8 @@ _SQL_RELATIONS = text(r"""
 """)
 
 
+# pull schema metadata (and a light data profile) from Postgres
 def discover_schema(engine: Engine) -> Schema:
-    """Pull schema metadata (and a light data profile) from Postgres."""
     inspector = inspect(engine)
     with engine.connect() as conn:
         relations = conn.execute(_SQL_RELATIONS, {"limit": MAX_TABLES}).fetchall()
@@ -165,13 +125,12 @@ def discover_schema(engine: Engine) -> Schema:
         key = table_key(schema_name, rel_name)
         kind = "view" if rel_kind in ("v", "m") else "table"
 
-        # ---- Columns ----
         columns: list[ColumnInfo] = []
         types: dict[str, Any] = {}
         try:
             raw_columns = inspector.get_columns(rel_name, schema=schema_name)
         except Exception:
-            continue                                  # unreadable relation: skip it
+            continue
         for col in raw_columns:
             types[col["name"]] = col["type"]
             columns.append(ColumnInfo(
@@ -181,7 +140,6 @@ def discover_schema(engine: Engine) -> Schema:
                 default=str(col["default"]) if col.get("default") is not None else None,
             ))
 
-        # ---- Primary key / foreign keys (tables only) ----
         pk_cols: list[str] = []
         fks: list[ForeignKeyInfo] = []
         if kind == "table":
@@ -202,14 +160,12 @@ def discover_schema(engine: Engine) -> Schema:
             schema=schema_name, relname=rel_name, kind=kind,
         )
 
-        # ---- Row count (exact when cheap, else the planner's estimate) ----
         if kind == "table":
             if estimate is not None and estimate >= EXACT_COUNT_BELOW:
                 table.row_count, table.row_count_estimated = int(estimate), True
             else:
                 table.row_count = _safe_row_count(engine, table)
 
-        # ---- CHECK constraint enum values ----
         if kind == "table":
             check_values = _extract_check_values(engine, rel_name, schema=schema_name)
             for col in columns:
@@ -219,7 +175,6 @@ def discover_schema(engine: Engine) -> Schema:
         tables[key] = table
         sa_types[key] = types
 
-    # ---- Light data profile: categorical samples and date ranges ----
     for key in list(tables)[:MAX_PROFILED_TABLES]:
         if tables[key].kind == "table":
             _profile_table(engine, tables[key], sa_types[key])
@@ -227,8 +182,8 @@ def discover_schema(engine: Engine) -> Schema:
     return Schema(tables=tables, discovered_at=datetime.utcnow())
 
 
+# count rows safely — quoted identifier, 0 on error
 def _safe_row_count(engine: Engine, table: TableInfo) -> int:
-    """Count rows safely — quoted identifier, 0 on error."""
     try:
         with engine.connect() as conn:
             return conn.execute(text(f"SELECT COUNT(*) FROM {quote_table(table, engine)}")).scalar() or 0
@@ -241,17 +196,11 @@ def _is_date(t: Any) -> bool:
 
 
 def _is_text(t: Any) -> bool:
-    # Includes TEXT: status-like columns are often TEXT. Only columns with
-    # few distinct values keep their samples, so free text is dropped anyway.
     return isinstance(t, (sqltypes.String, sqltypes.Enum))
 
 
+# record categorical sample values and date ranges
 def _profile_table(engine: Engine, table: TableInfo, types: dict[str, Any]) -> None:
-    """
-    Record categorical sample values and date ranges. Two small queries per
-    table: the first SAMPLE_ROWS rows of its short text columns, and MIN/MAX
-    of its date columns. Failures are ignored — profiling is a nice-to-have.
-    """
     q = engine.dialect.identifier_preparer.quote_identifier
     rel = quote_table(table, engine)
     person_table = any(_PRIVATE_COLUMN.search(c.name) for c in table.columns)
@@ -299,7 +248,6 @@ def _iso(v: Any) -> str:
     return str(v)[:10]
 
 
-# Regex patterns for Postgres CHECK constraint definitions.
 _CHECK_PATTERNS = [
     re.compile(
         r"\(?(?P<col>\w+)\)?::\w+\s*=\s*ANY\s*\(\s*ARRAY\[(?P<vals>.*?)\]\s*\)",
@@ -317,8 +265,8 @@ _CHECK_PATTERNS = [
 _VAL_PATTERN = re.compile(r"'([^']*)'")
 
 
+# parse CHECK constraints to recover enum-like allowed values
 def _extract_check_values(engine: Engine, table_name: str, schema: str = "public") -> dict[str, list[str]]:
-    """Parse CHECK constraints to recover enum-like allowed values."""
     sql = """
         SELECT con.conname,
                pg_get_constraintdef(con.oid, true) AS definition
@@ -348,14 +296,6 @@ def _extract_check_values(engine: Engine, table_name: str, schema: str = "public
     return result
 
 
-# ===========================================================================
-# STAGE 2 — Enrichment  (Groq / OpenAI / Together / stub)
-# ===========================================================================
-#
-# NOTE on Groq JSON mode: Groq enforces that the literal word "JSON" must
-# appear in the prompt whenever response_format={"type": "json_object"} is
-# used. Our prompt below satisfies this. Keep it in if you edit the prompt.
-#
 ENRICHMENT_PROMPT = """You are a database documentation assistant.
 
 Given these tables from {subject}, write:
@@ -377,18 +317,12 @@ Tables:
 
 Return ONLY the JSON object, no prose, no markdown fences."""
 
-ENRICH_BATCH = 15          # tables per LLM call, so large schemas fit
+ENRICH_BATCH = 15
 
 
+# add one-line descriptions to every table and column
 def enrich_schema(schema: Schema, use_llm: bool = True, subject: str = "a business database") -> Schema:
-    """
-    Add one-line descriptions to every table and column.
-
-    If `use_llm` is False or no LLM is configured, falls back to hand-written
-    descriptions for the dealership tables and generic ones for the rest.
-    Each batch that the LLM fails on falls back the same way.
-    """
-    _enrich_from_stub(schema)                     # baseline for everything
+    _enrich_from_stub(schema)
     if not use_llm or not is_llm_available():
         return schema
 
@@ -429,7 +363,6 @@ def enrich_schema(schema: Schema, use_llm: bool = True, subject: str = "a busine
     return schema
 
 
-# ---- Stub descriptions (used when no LLM configured) ----
 _STUB: dict[str, dict[str, Any]] = {
     "customers": {
         "description": "People who have bought vehicles or booked services at the dealership.",
@@ -513,7 +446,6 @@ _STUB: dict[str, dict[str, Any]] = {
 }
 
 
-
 _DEALERSHIP_MARKERS = {"vehicles", "sales", "salespersons"}
 
 
@@ -522,12 +454,8 @@ def _humanize(name: str) -> str:
     return words[:1].upper() + words[1:]
 
 
+# offline descriptions: hand-written ones for the dealership schema (only when the
 def _enrich_from_stub(schema: Schema) -> Schema:
-    """
-    Offline descriptions: hand-written ones for the dealership schema (only
-    when the database IS the dealership — other databases have tables called
-    `customers` too), generic ones built from names and keys otherwise.
-    """
     is_dealership = _DEALERSHIP_MARKERS <= set(schema.tables)
     for tbl_name, table in schema.tables.items():
         stub = _STUB.get(tbl_name, {}) if is_dealership else {}
@@ -549,22 +477,16 @@ def _enrich_from_stub(schema: Schema) -> Schema:
     return schema
 
 
-# ===========================================================================
-# STAGE 3 — Injection (format for LLM prompt)
-# ===========================================================================
 _SAFE_IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
+# how to write an identifier in SQL: bare when lowercase-simple, else quoted
 def sql_name(name: str) -> str:
-    """How to write an identifier in SQL: bare when lowercase-simple, else quoted."""
     return ".".join(p if _SAFE_IDENT.match(p) else '"' + p.replace('"', '""') + '"' for p in name.split("."))
 
 
+# format the schema as compact markdown for LLM prompt injection
 def format_schema_for_prompt(schema: Schema, only: list[str] | None = None) -> str:
-    """
-    Format the schema as compact markdown for LLM prompt injection. `only`
-    limits the full descriptions to those tables; the rest are listed by name.
-    """
     shown = [t for t in (only or list(schema.tables)) if t in schema.tables]
     lines: list[str] = ["# Database Schema", ""]
     if any(sql_name(t) != t for t in schema.tables):
@@ -630,12 +552,8 @@ def _words(textish: str) -> set[str]:
     return {_stem(w) for w in _WORD.findall(spaced) if len(w) > 2}
 
 
+# the tables most likely needed for `question`: tables whose names, columns,
 def select_tables(schema: Schema, question: str, limit: int = 25) -> list[str]:
-    """
-    The tables most likely needed for `question`: tables whose names, columns,
-    descriptions or sample values share words with it, plus their foreign-key
-    neighbours (for joins). Used only for databases with many tables.
-    """
     q = _words(question)
     scores: dict[str, int] = {}
     for key, t in schema.tables.items():
@@ -648,7 +566,6 @@ def select_tables(schema: Schema, question: str, limit: int = 25) -> list[str]:
     ranked = sorted(schema.tables, key=lambda k: (-scores[k], -schema.tables[k].row_count))
     picked = [k for k in ranked if scores[k] > 0][:12] or ranked[:12]
 
-    # Join partners in both directions
     neighbours: list[str] = []
     for key in picked:
         for fk in schema.tables[key].foreign_keys:
@@ -662,31 +579,21 @@ def select_tables(schema: Schema, question: str, limit: int = 25) -> list[str]:
     return picked
 
 
-# ===========================================================================
-# SchemaService — public interface
-# ===========================================================================
+# caches the discovered + enriched schema and exposes: * introspect() — run (or reuse)
 class SchemaService:
-    """
-    Caches the discovered + enriched schema and exposes:
-      * introspect()                  — run (or reuse) the pipeline
-      * get_schema_text(question)     — markdown for LLM prompt injection
-      * get_schema()                  — the Schema dataclass
-      * invalidate()                  — clear cache after DDL migrations
-      * validate_references(sql)      — check tables/columns exist (for Safety Pipeline)
-    """
 
     def __init__(self, use_llm: bool = True, connection_id: str | None = None):
         self._use_llm = use_llm
-        self._connection_id = connection_id   # None: whichever connection is current
+        self._connection_id = connection_id
         self._cache: Schema | None = None
         self._cache_text: str | None = None
         self._lock = threading.Lock()
 
+    # run (or reuse cached) discovery + enrichment
     def introspect(self, force_refresh: bool = False) -> Schema:
-        """Run (or reuse cached) discovery + enrichment."""
         if self._cache is not None and not force_refresh:
             return self._cache
-        with self._lock:                       # one discovery at a time per database
+        with self._lock:
             if self._cache is not None and not force_refresh:
                 return self._cache
             engine = get_connection_manager(self._connection_id).read_engine
@@ -710,11 +617,8 @@ class SchemaService:
             self.introspect()
         return self._cache  # type: ignore[return-value]
 
+    # the schema for an LLM prompt
     def get_schema_text(self, question: str | None = None) -> str:
-        """
-        The schema for an LLM prompt. Small databases: every table. Larger
-        ones: the tables relevant to `question` in full, the rest by name.
-        """
         schema = self.get_schema()
         if schema.table_count > PROMPT_FULL_TABLES and question:
             return format_schema_for_prompt(schema, select_tables(schema, question))
@@ -724,11 +628,8 @@ class SchemaService:
         self._cache = None
         self._cache_text = None
 
+    # check that every table and qualified column reference in `sql` exists in the cached
     def validate_references(self, sql: str) -> tuple[bool, list[str]]:
-        """
-        Check that every table and qualified column reference in `sql`
-        exists in the cached schema. Returns (is_valid, error_messages).
-        """
         schema = self.get_schema()
         errors: list[str] = []
 
@@ -750,13 +651,11 @@ class SchemaService:
             key = table_key((tbl.db or "").lower() or None, tbl.name.lower()).lower()
             return by_lower.get(key)
 
-        # Names defined by WITH ... AS (...) are query-local tables, not
-        # schema tables; their own bodies are still checked below
         cte_names = {cte.alias.lower() for cte in parsed.find_all(exp.CTE) if cte.alias}
 
         for tbl in parsed.find_all(exp.Table):
             if not tbl.name:
-                continue                     # e.g. a function in FROM
+                continue
             if tbl.name.lower() in cte_names and not tbl.db:
                 continue
             if resolve(tbl) is None:
@@ -771,8 +670,6 @@ class SchemaService:
             alias_to_table[(tbl.alias or tbl.name).lower()] = key
             alias_to_table.setdefault(schema.tables[key].relname.lower(), key)
 
-        # Every name a column may be qualified with: table / subquery / function
-        # aliases, CTE names and the bare names of the tables used
         defined = {ta.name.lower() for ta in parsed.find_all(exp.TableAlias) if ta.name} | cte_names
         defined |= set(alias_to_table)
 
@@ -784,10 +681,10 @@ class SchemaService:
                 errors.append(f"Unknown table or alias: `{col.table}` (in `{col.table}.{col.name}`)")
                 continue
             if tbl_alias in cte_names:
-                continue                    # CTE columns are defined by the query itself
+                continue
             key = alias_to_table.get(tbl_alias)
             if key is None:
-                continue                    # a subquery or function alias
+                continue
             table_cols = {c.name.lower() for c in schema.tables[key].columns}
             col_name = col.name.lower()
             if col_name != "*" and col_name not in table_cols:
@@ -800,12 +697,8 @@ _schema_services: dict[str, SchemaService] = {}
 _schema_services_lock = threading.Lock()
 
 
+# the SchemaService of `connection_id` (default: the current connection)
 def get_schema_service(use_llm: bool = True, connection_id: str | None = None) -> SchemaService:
-    """
-    The SchemaService of `connection_id` (default: the current connection).
-    Each database keeps its own cached schema; `use_llm` applies when it is
-    first created.
-    """
     from app.connections import current_connection_id
 
     cid = connection_id or current_connection_id()
@@ -816,7 +709,7 @@ def get_schema_service(use_llm: bool = True, connection_id: str | None = None) -
         return svc
 
 
+# forget a database's cached schema (it was disconnected or removed)
 def drop_schema_service(connection_id: str) -> None:
-    """Forget a database's cached schema (it was disconnected or removed)."""
     with _schema_services_lock:
         _schema_services.pop(connection_id, None)

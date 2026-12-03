@@ -1,11 +1,4 @@
-"""
-AutoInsight — Smoke test for the LLM provider wiring
-======================================================
-Confirms that Groq (or whichever provider is configured in .env) is reachable
-and responds. Run before anything that depends on LLM calls.
-
-    python test_llm.py
-"""
+# smoke test for the llm provider wiring
 
 from __future__ import annotations
 
@@ -29,7 +22,6 @@ def main():
         print("  FAIL — LLM is not configured. Check .env.")
         return
 
-    # ---- Test 1: plain completion with the main model ----
     print("Test 1 — plain completion (main model)")
     print("-" * 60)
     reply = chat(
@@ -40,7 +32,6 @@ def main():
     print(f"  Response: {reply.strip()}")
     print()
 
-    # ---- Test 2: fast model ----
     print("Test 2 — fast model routing")
     print("-" * 60)
     reply = chat(
@@ -52,7 +43,6 @@ def main():
     print(f"  Response: {reply.strip()}")
     print()
 
-    # ---- Test 3: JSON mode (what the Schema Service uses) ----
     print("Test 3 — JSON mode (Schema Service enrichment path)")
     print("-" * 60)
     reply = chat(

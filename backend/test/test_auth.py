@@ -1,12 +1,4 @@
-"""
-AutoInsight — accounts, sessions, roles and per-user privacy
-=============================================================
-In-process (TestClient) against a throwaway app store; no LLM calls.
-Needs Postgres (the built-in dealership database) for connect checks.
-
-Run from backend/:
-    PYTHONPATH=. python test/test_auth.py
-"""
+# accounts, sessions, roles and per-user privacy
 import sys
 
 import _api_client
@@ -28,12 +20,10 @@ def check(label, ok, detail=""):
 H = {"X-AutoInsight": "1"}
 anon = TestClient(app, headers=H)
 
-# ---- before anyone logs in ---------------------------------------------------
 check("health is public", anon.get("/api/health").status_code == 200)
 check("data routes need a login", anon.get("/api/connections").status_code == 401)
 check("me needs a login", anon.get("/api/auth/me").status_code == 401)
 
-# ---- sign-up -------------------------------------------------------------------
 r = anon.post("/api/auth/signup", json={"name": "X", "email": "not-an-email", "password": "longenough1"})
 check("invalid email refused", r.status_code == 400, r.text)
 r = anon.post("/api/auth/signup", json={"name": "X", "email": "x@test.local", "password": "short"})
@@ -51,7 +41,6 @@ check("duplicate email refused", r.status_code == 409, r.text)
 analyst = _api_client.make_client(ANALYST)
 check("later accounts are analysts", analyst.get("/api/auth/me").json()["user"]["role"] == "analyst")
 
-# ---- login -----------------------------------------------------------------------
 c = TestClient(app, headers=H)
 r = c.post("/api/auth/login", json={"email": ANALYST["email"], "password": "wrong-password"})
 check("wrong password refused (same message as unknown email)", r.status_code == 401
@@ -66,13 +55,11 @@ codes = [locked.post("/api/auth/login", json={"email": "victim@test.local", "pas
          for i in range(10)]
 check("repeated failures are locked out", codes[-1] == 429, str(codes))
 
-# ---- CSRF header --------------------------------------------------------------------
 no_header = TestClient(app)
 no_header.cookies.set(SESSION_COOKIE, cookie)
 check("changing request without X-AutoInsight refused", no_header.post("/api/connections/retail/connect").status_code == 403)
 check("reading request without the header allowed", no_header.get("/api/auth/me").status_code == 200)
 
-# ---- roles ---------------------------------------------------------------------------
 check("analyst can't list users", analyst.get("/api/users").status_code == 403)
 users = admin.get("/api/users").json()["users"]
 check("admin lists users", len(users) == 2 and all("password_hash" not in u for u in users))
@@ -86,7 +73,6 @@ check("promotion applies to the open session", analyst.get("/api/users").status_
 admin.patch(f"/api/users/{analyst_id}", json={"role": "analyst"})
 check("…and demotion too", analyst.get("/api/users").status_code == 403)
 
-# ---- per-user connected lists --------------------------------------------------------
 def connected(client):
     return {x["id"] for x in client.get("/api/connections").json()["connections"] if x["connected"]}
 
@@ -99,7 +85,6 @@ check("disconnecting doesn't affect other users", "dealership" not in connected(
 check("data routes follow the user's own list", analyst.get("/api/db/dealership/schema").status_code == 409
       and admin.get("/api/db/dealership/schema").status_code == 200)
 
-# ---- databases added by URI are private ---------------------------------------------
 import os  # noqa: E402
 from dotenv import dotenv_values  # noqa: E402
 env = dotenv_values(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
@@ -114,12 +99,10 @@ check("other users can't use it", admin.get(f"/api/db/{cid}/schema").status_code
 check("other users can't remove it", admin.delete(f"/api/connections/{cid}").status_code == 404)
 check("owner removes it", analyst.delete(f"/api/connections/{cid}").status_code == 204)
 
-# ---- approvals & audit visibility (no pending items in a fresh store) -----------------
 check("analyst can't approve an unknown session", analyst.post("/api/approve/nope", json={"decision": "approved"}).status_code == 404)
 check("pending list works for both roles", admin.get("/api/approvals/pending").status_code == 200
       and analyst.get("/api/approvals/pending").status_code == 200)
 
-# ---- logout ------------------------------------------------------------------------------
 c = _api_client.make_client(ANALYST)
 check("logout", c.post("/api/auth/logout").status_code == 200)
 stale = TestClient(app, headers=H)

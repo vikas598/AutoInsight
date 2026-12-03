@@ -1,4 +1,4 @@
-"""AutoInsight deterministic services (schema, safety, visualization)."""
+# autoinsight deterministic services (schema, safety, visualization)
 from app.services.schema_service import (
     SchemaService,
     get_schema_service,

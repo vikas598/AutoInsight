@@ -1,23 +1,4 @@
-"""
-AutoInsight — Database profiles
-================================
-What the AI Analyst knows about a database beyond its tables: what business
-it belongs to, who reads the answers, its currency, the period the data
-covers, business terms ("revenue means …") and good example questions.
-
-Where a profile comes from:
-  * built-in demo databases — hand-written, in builtin_connections.json
-  * databases added by URI  — generated once by the LLM from the schema and a
-                              sample of its values, then cached in the app
-                              store until the schema changes
-  * no LLM, or it failed    — a generic profile worked out from the schema
-
-The period covered is always measured from the data itself (the earliest and
-latest value of the profile's main date column), so prompts can resolve
-"this year" or "recently" against the data rather than today's date.
-
-Profiles are cached per connection in memory; `forget_profile()` clears one.
-"""
+# database profiles
 
 from __future__ import annotations
 
@@ -42,23 +23,22 @@ _HOUSEKEEPING_DATES = re.compile(r"^(created|updated|modified|deleted|inserted|l
 @dataclass
 class Profile:
     connection_id: str
-    source: str                         # "builtin" | "generated" | "generic"
+    source: str
     domain: str
-    subject: str                        # "an automobile dealership"
-    audience: str                       # "a dealership manager"
-    about: str                          # finishes "What would you like to know about …?"
+    subject: str
+    audience: str
+    about: str
     blurb: str
-    currency: str | None = None         # ISO 4217, None when unknown
-    money_style: str = "western"        # "indian" (lakh/crore) | "western"
-    date_column: str | None = None      # "orders.order_date"
+    currency: str | None = None
+    money_style: str = "western"
+    date_column: str | None = None
     date_range: tuple[str, str] | None = None
     glossary: list[str] = field(default_factory=list)
     suggestions: list[dict[str, str]] = field(default_factory=list)
     table_sensitivity: dict[str, int] = field(default_factory=dict)
-    insights: dict | None = None        # analysis spec (app/insights.py); None = not made yet
-    overview: dict | None = None        # dashboard spec (app/overview.py); None = not made yet
+    insights: dict | None = None
+    overview: dict | None = None
 
-    # ---- prompt text ---------------------------------------------------------
     def money_rule(self) -> str:
         if self.currency == "INR":
             return ("Money is in Indian Rupees. Write large amounts with lakh/crore "
@@ -77,8 +57,8 @@ class Profile:
                 f"read 'this year', 'last month', 'recent' and similar relative to {hi}, "
                 "not today's date.")
 
+    # the block every prompt about this database includes
     def prompt_context(self) -> str:
-        """The block every prompt about this database includes."""
         lines = [
             f"ABOUT THIS DATABASE: it belongs to {self.subject}; answers are read by {self.audience}.",
             f"- Money: {self.money_rule()}",
@@ -111,9 +91,6 @@ class Profile:
         return out
 
 
-# ===========================================================================
-# Building profiles
-# ===========================================================================
 def _builtin_spec(cid: str) -> dict[str, Any] | None:
     for spec in json.loads(BUILTIN_FILE.read_text(encoding="utf-8"))["connections"]:
         if spec["id"] == cid:
@@ -121,8 +98,8 @@ def _builtin_spec(cid: str) -> dict[str, Any] | None:
     return None
 
 
+# (table, column, range) for every profiled date column
 def _date_columns(schema: Schema) -> list[tuple[str, str, tuple[str, str]]]:
-    """(table, column, range) for every profiled date column."""
     return [
         (t.name, c.name, c.value_range)
         for t in schema.tables.values() for c in t.columns if c.value_range
@@ -142,8 +119,8 @@ def _range_of(schema: Schema, column: str | None) -> tuple[str, str] | None:
     return None
 
 
+# the main business date: in the largest table, ignoring created_at & co
 def _pick_date_column(schema: Schema) -> str | None:
-    """The main business date: in the largest table, ignoring created_at & co."""
     candidates = [
         (schema.tables[t].row_count, t, c) for t, c, _ in _date_columns(schema)
         if not _HOUSEKEEPING_DATES.match(c)
@@ -158,8 +135,8 @@ def _humanize(name: str) -> str:
     return re.sub(r"([a-z])([A-Z])", r"\1 \2", name.split(".")[-1]).replace("_", " ").strip().lower()
 
 
+# a profile worked out from the schema alone (no LLM)
 def _generic(cid: str, name: str, schema: Schema) -> Profile:
-    """A profile worked out from the schema alone (no LLM)."""
     tables = sorted(
         (t for t in schema.tables.values() if t.kind == "table"),
         key=lambda t: -t.row_count,
@@ -241,18 +218,12 @@ def _clean_str(v: Any, limit: int) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:limit]
 
 
-# "for a given product", "on a specific date", "customer X", "<name>" — a
-# question the SQL generator can't answer without guessing
 _PLACEHOLDER = re.compile(r"\b(a|an|any|some) (given|specific|particular|certain)\b|\b[XYZN]\b|<[^>]*>|\.\.\.", re.I)
 _IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?\b")
 
 
+# false if the rule names a table, column or table.column that doesn't exist
 def _names_known(rule: str, schema: Schema) -> bool:
-    """
-    False if the rule names a table, column or table.column that doesn't
-    exist. Checked: dotted names and names with an underscore (ordinary
-    words can't be told apart from identifiers, so they are left alone).
-    """
     tables = {t.lower() for t in schema.tables} | {t.relname.lower() for t in schema.tables.values()}
     columns = {c.name.lower() for t in schema.tables.values() for c in t.columns}
     for token in _IDENTIFIER.findall(rule):
@@ -268,8 +239,8 @@ def _names_known(rule: str, schema: Schema) -> bool:
     return True
 
 
+# ask the LLM for a profile; None if it fails or answers nonsense
 def _generate(cid: str, name: str, schema: Schema) -> Profile | None:
-    """Ask the LLM for a profile; None if it fails or answers nonsense."""
     try:
         raw = chat(
             messages=[{"role": "user", "content": GENERATE_PROMPT.format(tables=_schema_digest(schema))}],
@@ -285,7 +256,7 @@ def _generate(cid: str, name: str, schema: Schema) -> Profile | None:
     currency = currency if _CURRENCY.match(currency) else None
     date_column = str(data.get("date_column") or "").strip() or None
     if _range_of(schema, date_column) is None:
-        date_column = base.date_column                      # unknown or not a profiled date
+        date_column = base.date_column
     suggestions = [
         {"category": _clean_str(s.get("category"), 24) or "Question", "question": _clean_str(s.get("question"), 160)}
         for s in (data.get("suggestions") or [])
@@ -293,7 +264,7 @@ def _generate(cid: str, name: str, schema: Schema) -> Profile | None:
     ][:6]
     glossary = [
         _clean_str(g, 220) for g in (data.get("glossary") or [])
-        if isinstance(g, str) and len(g.split()) >= 4 and _names_known(g, schema)   # a rule, not a bare name
+        if isinstance(g, str) and len(g.split()) >= 4 and _names_known(g, schema)
     ][:5]
 
     return Profile(
@@ -327,12 +298,9 @@ def _from_builtin(cid: str, spec: dict[str, Any], schema: Schema) -> Profile:
     )
 
 
-# ===========================================================================
-# Cache: memory per process, app store for generated profiles
-# ===========================================================================
 _memory: dict[str, Profile] = {}
 _lock = threading.Lock()
-_store_lock = threading.RLock()     # re-entered: callers hold it while _db() takes it
+_store_lock = threading.RLock()
 _store = None
 
 
@@ -364,7 +332,7 @@ def _load_stored(cid: str, fingerprint: str, schema: Schema) -> Profile | None:
     if not row or row[0] != fingerprint:
         return None
     data = json.loads(row[1])
-    data["date_range"] = _range_of(schema, data.get("date_column"))   # always re-measured
+    data["date_range"] = _range_of(schema, data.get("date_column"))
     return Profile(**data)
 
 
@@ -382,14 +350,14 @@ def _save(profile: Profile, fingerprint: str) -> None:
             )
 
 
+# persist a generated profile (e.g
 def save_profile(profile: Profile, schema: Schema) -> None:
-    """Persist a generated profile (e.g. after its insights spec was added)."""
     if profile.source == "generated":
         _save(profile, _fingerprint(schema))
 
 
+# the profile of `connection_id` (default: the current connection)
 def get_profile(connection_id: str | None = None) -> Profile:
-    """The profile of `connection_id` (default: the current connection)."""
     cid = connection_id or current_connection_id()
     with _lock:
         cached = _memory.get(cid)
@@ -407,15 +375,15 @@ def get_profile(connection_id: str | None = None) -> Profile:
         if profile is None:
             profile = (_generate(cid, name, schema) if is_llm_available() else None) or _generic(cid, name, schema)
             if profile.source == "generated":
-                _save(profile, fp)                      # generic ones are cheap to rebuild
+                _save(profile, fp)
 
     with _lock:
         _memory[cid] = profile
     return profile
 
 
+# drop a cached profile (and, with `stored`, the saved generated one)
 def forget_profile(connection_id: str, stored: bool = False) -> None:
-    """Drop a cached profile (and, with `stored`, the saved generated one)."""
     with _lock:
         _memory.pop(connection_id, None)
     from app.insights import forget_spec

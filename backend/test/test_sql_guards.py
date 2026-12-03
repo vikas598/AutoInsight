@@ -1,22 +1,8 @@
-"""
-AutoInsight — SQL guard tests (Phase 0)
-========================================
-  * Write path: a data-changing statement nested inside another (for example
-    WITH d AS (DELETE ...) INSERT ...) is blocked. Postgres runs such a CTE
-    even when nothing references it, so it would be an unscored second write.
-  * Write path: a read-only WITH clause is allowed; the target table and the
-    row-count preview are computed correctly.
-  * Read path: queries using WITH ... AS (...) validate and run; unknown
-    tables / columns are still rejected, including inside a CTE body.
-
-Read-only: only SafetyPipeline.assess() runs (SELECT previews), nothing is
-executed. No LLM needed. Run from backend/:
-    PYTHONPATH=. python test/test_sql_guards.py
-"""
+# sql guard tests (phase 0)
 import sys
 
 from app.services.schema_service import get_schema_service
-svc = get_schema_service(use_llm=False)          # stub descriptions, no LLM call
+svc = get_schema_service(use_llm=False)
 from app.services.safety_pipeline import get_safety_pipeline
 from app.agents.sql_agent import _validate_read_sql
 from app.services.sql_executor import execute_read_query
@@ -39,14 +25,12 @@ for label, sql, want in W:
     a = p.assess(sql)
     check(label, a.decision == want, f"-> {a.decision} target={a.target_table!r} rows={a.affected_rows} err={a.error}")
 
-# read-only CTE on the write path: allowed, preview must see the CTE
 a = p.assess("WITH lost AS (SELECT id FROM leads WHERE status = 'lost') DELETE FROM leads WHERE id IN (SELECT id FROM lost)")
 check("read-only CTE in DELETE: correct target + preview counts rows", a.decision == "needs_approval" and a.target_table == "leads" and a.affected_rows > 0,
       f"-> {a.decision} target={a.target_table} rows={a.affected_rows}")
 a = p.assess("WITH src AS (SELECT id AS customer_id FROM customers ORDER BY id LIMIT 3) INSERT INTO leads (customer_id, source, status) SELECT customer_id, 'website', 'new' FROM src")
 check("INSERT ... SELECT from CTE: target is leads, counts 3", a.target_table == "leads" and a.affected_rows == 3, f"-> target={a.target_table} rows={a.affected_rows} {a.decision}")
 
-# read path
 R = [
  ("CTE read query validates", "WITH m AS (SELECT DATE_TRUNC('month', sale_date) AS month, COUNT(*) AS n FROM sales GROUP BY 1) SELECT m.month, m.n FROM m ORDER BY m.month", True),
  ("unknown table still rejected", "SELECT * FROM nonexistent_table", False),

@@ -1,14 +1,4 @@
-"""
-AutoInsight — API entry point
-
-Run from backend/:
-    python run_api.py
-
-The API will be available at http://localhost:8000
-    * Swagger UI:    http://localhost:8000/docs
-    * ReDoc:         http://localhost:8000/redoc
-    * Health check:  http://localhost:8000/api/health
-"""
+# api entry point
 
 import uvicorn
 

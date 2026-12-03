@@ -1,23 +1,4 @@
-"""
-AutoInsight — End-to-end test for the ML Analytics Agent
-==========================================================
-Runs all three ML techniques through the full LangGraph:
-
-    Supervisor → ML agent → respond
-
-For each, prints:
-    * the LLM-chosen intent
-    * the technique's deterministic metrics
-    * a preview of chart_data
-    * the LLM-generated narrative
-
-Prerequisites:
-    * Steps 1-6 all working
-    * pip install scikit-learn statsmodels pandas numpy
-
-Run from backend/:
-    python test_ml_agent.py
-"""
+# end-to-end test for the ml analytics agent
 
 from __future__ import annotations
 

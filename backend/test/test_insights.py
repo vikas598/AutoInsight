@@ -1,22 +1,4 @@
-"""
-AutoInsight — Test for the Insights & Forecasts API contract
-=============================================================
-Sends the three questions the Insights page uses through POST /api/db/dealership/chat
-(the real graph: Supervisor -> ML agent -> narration) and checks that:
-
-  * each is routed to the intended ML intent,
-  * the response carries `ml_result` (technique, summary, metrics),
-  * every returned number equals a direct, deterministic call to
-    ml_service with the same inputs (all models use random_state=42),
-  * chart_config uses the expected x / y fields,
-  * anomaly rows carry every model feature.
-
-Requires a configured LLM (classification + narration) and the database.
-Read-only: ML analyses never write.
-
-Run from backend/:
-    python test/test_insights.py
-"""
+# test for the insights & forecasts api contract
 
 from __future__ import annotations
 

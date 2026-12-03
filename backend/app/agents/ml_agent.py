@@ -1,22 +1,4 @@
-"""
-AutoInsight — ML Analytics Agent
-==================================
-Runs one of three deterministic ML techniques on whichever database the
-session works on, as described by that database's insights spec
-(app/insights.py):
-
-    ml_forecast  → monthly series of a spec metric → SARIMA (ARIMA fallback)
-    ml_cluster   → one row per entity, spec features → K-Means + silhouette
-    ml_anomaly   → one row per record, spec features → Isolation Forest
-
-LLM boundary (strict):
-    * Intent parsing — upstream in the Supervisor
-    * Narrative generation — this file, after the deterministic result
-    * Data selection, training, validation, execution — deterministic code
-      (spec → SQL in app/insights.py; models in services/ml_service.py)
-
-`run_analysis()` is shared with the Insights page's direct API route.
-"""
+# ml analytics agent
 
 from __future__ import annotations
 
@@ -28,11 +10,6 @@ from app.profiles import get_profile
 from app.state import MAX_RETRIES, AutoInsightState
 
 
-# ===========================================================================
-# Narration prompts
-# ===========================================================================
-# The Insights page shows these as a "Key findings" list, so every narrative
-# is a few short bullets rather than a paragraph.
 BULLET_FORMAT = """Reply with ONLY {bullets} bullet points — no heading, no introduction, no closing line.
 - Start every line with "- ".
 - At most 15 words per bullet, in plain words {audience} uses; no statistics jargon.
@@ -40,6 +17,9 @@ BULLET_FORMAT = """Reply with ONLY {bullets} bullet points — no heading, no in
 
 FORECAST_PROMPT = """You are a business analyst for {subject}. A forecast of "{metric}" just completed. Summarise it.
 {money_rule}
+
+Recent conversation:
+{conversation_context}
 
 User asked: {user_query}
 
@@ -57,6 +37,9 @@ One bullet each for: (1) the overall trend direction, (2) the biggest rise or di
 CLUSTER_PROMPT = """You are a business analyst for {subject}. {entity_plural} were just grouped into segments by their activity. Summarise it.
 {money_rule}
 
+Recent conversation:
+{conversation_context}
+
 User asked: {user_query}
 
 {k} segments of {total} {entity_plural}. Sizes: {sizes}
@@ -71,6 +54,9 @@ group similar segments rather than listing every one. Quote the actual average n
 ANOMALY_PROMPT = """You are a business analyst for {subject}. A check for unusual {entity_plural} just ran. Summarise it.
 {money_rule}
 
+Recent conversation:
+{conversation_context}
+
 User asked: {user_query}
 
 Flagged {count} of {total} {entity_plural} (the check always flags about {rate:.0%}).
@@ -84,9 +70,6 @@ Last: that they should be reviewed — unusual is not proof of an error.
 """ + BULLET_FORMAT
 
 
-# ===========================================================================
-# Entry point — LangGraph node
-# ===========================================================================
 _INTENT_KIND = {"ml_forecast": "forecast", "ml_cluster": "segments", "ml_anomaly": "anomalies"}
 
 
@@ -98,18 +81,27 @@ def ml_agent_node(state: AutoInsightState) -> dict:
             "retry_count": state.get("retry_count", 0) + 1,
         }
     query = state.get("user_query", "")
-    out = run_analysis(kind, user_query=query, horizon=_parse_horizon(query))
+    out = run_analysis(
+        kind,
+        user_query=query,
+        horizon=_parse_horizon(query),
+        conversation_context=state.get("conversation_context", ""),
+    )
     final = out.pop("final", False)
     if out.get("error"):
         out["retry_count"] = MAX_RETRIES if final else state.get("retry_count", 0) + 1
     return out
 
 
-def run_analysis(kind: str, *, user_query: str = "", metric: str | None = None, horizon: int = 3) -> dict:
-    """
-    Run one analysis on the current database. Returns state fields
-    (ml_result, response, error); `final` marks errors a retry can't fix.
-    """
+# run one analysis on the current database
+def run_analysis(
+    kind: str,
+    *,
+    user_query: str = "",
+    metric: str | None = None,
+    horizon: int = 3,
+    conversation_context: str = "",
+) -> dict:
     try:
         spec, _problems, _source = get_spec()
     except LLMRateLimited as e:
@@ -125,26 +117,23 @@ def run_analysis(kind: str, *, user_query: str = "", metric: str | None = None, 
         if kind == "forecast":
             m = pick_metric(spec, user_query, metric)
             result = forecast(spec, m, max(1, min(12, int(horizon))))
-            return _forecast_payload(user_query, m, result)
+            return _forecast_payload(user_query, m, result, conversation_context)
         if kind == "segments":
-            return _segments_payload(user_query, spec["segments"], segments(spec))
-        return _anomalies_payload(user_query, spec["anomalies"], anomalies(spec))
+            return _segments_payload(user_query, spec["segments"], segments(spec), conversation_context)
+        return _anomalies_payload(user_query, spec["anomalies"], anomalies(spec), conversation_context)
     except SpecError as e:
         return {"error": str(e), "response": f"That analysis isn't available: {e}", "final": True}
-    except ValueError as e:                   # not enough data (ml_service guard rails)
+    except ValueError as e:
         return {"error": str(e), "response": f"The analysis could not run: {e}", "final": True}
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}", "response": f"The analysis failed: {e}"}
 
 
-# ===========================================================================
-# Payloads (what the Insights page and the chat receive)
-# ===========================================================================
 def _feature_meta(features: list[dict]) -> list[dict]:
     return [{"id": f["id"], "label": f["label"], "title": f.get("title"), "unit": f.get("unit", "number")} for f in features]
 
 
-def _forecast_payload(user_query: str, m: dict, r: dict) -> dict:
+def _forecast_payload(user_query: str, m: dict, r: dict, conversation_context: str = "") -> dict:
     return {
         "ml_result": {
             "technique": "forecast",
@@ -157,12 +146,12 @@ def _forecast_payload(user_query: str, m: dict, r: dict) -> dict:
             "chart_data": _forecast_chart(r),
             "metrics": {"rmse_in_sample": r["rmse_in_sample"]},
         },
-        "response": _narrate("forecast", user_query, m, r),
+        "response": _narrate("forecast", user_query, m, r, conversation_context),
         "error": None,
     }
 
 
-def _segments_payload(user_query: str, s: dict, r: dict) -> dict:
+def _segments_payload(user_query: str, s: dict, r: dict, conversation_context: str = "") -> dict:
     centroid = {c["cluster"]: c["features"] for c in r["cluster_centroids"]}
     chart = [{"cluster": c["cluster"], "size": c["size"], **centroid[c["cluster"]]} for c in r["cluster_sizes"]]
     return {
@@ -177,12 +166,12 @@ def _segments_payload(user_query: str, s: dict, r: dict) -> dict:
             "chart_data": chart,
             "metrics": {"silhouette": r["silhouette_score"]},
         },
-        "response": _narrate("segments", user_query, s, r),
+        "response": _narrate("segments", user_query, s, r, conversation_context),
         "error": None,
     }
 
 
-def _anomalies_payload(user_query: str, a: dict, r: dict) -> dict:
+def _anomalies_payload(user_query: str, a: dict, r: dict, conversation_context: str = "") -> dict:
     chart = [{"record_id": x["label"], **x["features"], "score": x["score"]} for x in r["anomalies"]]
     return {
         "ml_result": {
@@ -196,13 +185,13 @@ def _anomalies_payload(user_query: str, a: dict, r: dict) -> dict:
             "chart_data": chart,
             "metrics": {"anomaly_rate": r["anomaly_rate"]},
         },
-        "response": _narrate("anomalies", user_query, a, r),
+        "response": _narrate("anomalies", user_query, a, r, conversation_context),
         "error": None,
     }
 
 
+# one continuous series: 'actual' for history, 'forecast' + range for the future
 def _forecast_chart(r: dict) -> list[dict]:
-    """One continuous series: 'actual' for history, 'forecast' + range for the future."""
     rows = [{"month": h["month"], "actual": h["value"], "forecast": None, "lower": None, "upper": None}
             for h in r["historical"]]
     rows += [{"month": f["month"], "actual": None, "forecast": f["forecast"], "lower": f["lower"], "upper": f["upper"]}
@@ -210,19 +199,28 @@ def _forecast_chart(r: dict) -> list[dict]:
     return rows
 
 
-# ===========================================================================
-# Narration (the only LLM calls in this agent)
-# ===========================================================================
 def _fmt(v: float) -> str:
     return f"{v:,.2f}" if abs(v) < 10 else f"{v:,.0f}"
 
 
-def _narrate(kind: str, user_query: str, part: dict, r: dict) -> str:
+def _narrate(
+    kind: str,
+    user_query: str,
+    part: dict,
+    r: dict,
+    conversation_context: str = "",
+) -> str:
     fallback = _simple(kind, part, r)
     if not is_llm_available():
         return fallback
     p = get_profile()
-    common = {"subject": p.subject, "audience": p.audience, "money_rule": p.money_rule(), "user_query": user_query}
+    common = {
+        "subject": p.subject,
+        "audience": p.audience,
+        "money_rule": p.money_rule(),
+        "user_query": user_query,
+        "conversation_context": conversation_context or "(none)",
+    }
     try:
         if kind == "forecast":
             prompt = FORECAST_PROMPT.format(
@@ -256,8 +254,8 @@ def _narrate(kind: str, user_query: str, part: dict, r: dict) -> str:
         return fallback
 
 
+# narratives without an LLM (or when it fails)
 def _simple(kind: str, s: dict, r: dict) -> str:
-    """Narratives without an LLM (or when it fails)."""
     if kind == "forecast":
         lines = [f"- Forecast of **{s['label'].lower()}** for the next **{r['horizon']} months**."]
         if r["forecast"]:
@@ -271,11 +269,8 @@ def _simple(kind: str, s: dict, r: dict) -> str:
             f"({r['anomaly_rate']:.1%}).\n- Review them; unusual is not proof of an error.")
 
 
-# ===========================================================================
-# Query parsing (deterministic — no LLM)
-# ===========================================================================
+# forecast horizon in months from the user's question (default 3, max 12)
 def _parse_horizon(query: str) -> int:
-    """Forecast horizon in months from the user's question (default 3, max 12)."""
     q = query.lower()
     m = re.search(r"(\d+)\s*month", q)
     if m:
@@ -290,7 +285,7 @@ def _parse_horizon(query: str) -> int:
     return 3
 
 
+# kept for older tests: 'revenue' if the question is about money, else 'count'
 def _parse_forecast_metric(query: str) -> str:
-    """Kept for older tests: 'revenue' if the question is about money, else 'count'."""
     q = query.lower()
     return "revenue" if any(w in q for w in ("revenue", "rupees", "₹", "value", "turnover")) else "count"

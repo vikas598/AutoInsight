@@ -1,25 +1,4 @@
-"""
-AutoInsight — LLM Client Factory  (reasoning-model aware)
-==========================================================
-Provider-agnostic wrapper over the OpenAI-compatible chat completions API.
-
-Supported providers (set LLM_PROVIDER in .env):
-    * groq       — https://api.groq.com/openai/v1    (default, free tier)
-    * openai     — https://api.openai.com/v1
-    * together   — https://api.together.xyz/v1
-
-Reasoning models (openai/gpt-oss-*, qwen/qwen3-*, etc.) burn output tokens on
-internal "thinking" before writing visible content. For Groq, we pass
-`reasoning_effort="low"` to keep responses prompt and avoid empty outputs
-when a token cap is set. We also raise max_tokens for these models so the
-visible answer has room after the reasoning phase.
-
-Models worth knowing on Groq (free tier):
-    * llama-3.3-70b-versatile     — recommended default, no reasoning
-    * llama-3.1-8b-instant        — fast + cheap, use for routing
-    * openai/gpt-oss-20b          — reasoning model (needs effort flag)
-    * openai/gpt-oss-120b         — larger reasoning model
-"""
+# llm client factory (reasoning-model aware)
 
 from __future__ import annotations
 
@@ -31,9 +10,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-# ---------------------------------------------------------------------------
-# Provider endpoints
-# ---------------------------------------------------------------------------
 PROVIDER_BASE_URLS = {
     "groq":     "https://api.groq.com/openai/v1",
     "openai":   "https://api.openai.com/v1",
@@ -52,8 +28,6 @@ FAST_MODELS = {
     "together": "meta-llama/Llama-3.1-8B-Instruct-Turbo",
 }
 
-# Model-name substrings that identify reasoning models.
-# These need `reasoning_effort` + larger token budgets to produce visible output.
 _REASONING_MARKERS = ("gpt-oss", "qwen3", "deepseek-r1", "o1", "o3")
 
 
@@ -64,9 +38,6 @@ def _is_reasoning_model(model: str) -> bool:
     return any(marker in name for marker in _REASONING_MARKERS)
 
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
 class LLMConfig:
     def __init__(self):
         self.provider = os.environ.get("LLM_PROVIDER", "groq").lower()
@@ -80,7 +51,6 @@ class LLMConfig:
         self.fast_model = os.environ.get("LLM_FAST_MODEL") or FAST_MODELS.get(
             self.provider
         )
-        # How much "thinking" to let reasoning models do: low / medium / high
         self.reasoning_effort = os.environ.get("LLM_REASONING_EFFORT", "low")
 
     def is_configured(self) -> bool:
@@ -99,9 +69,9 @@ def get_llm_config() -> LLMConfig:
     return LLMConfig()
 
 
+# return an OpenAI-compatible client, or None if LLM is unconfigured
 @lru_cache(maxsize=1)
 def get_llm_client():
-    """Return an OpenAI-compatible client, or None if LLM is unconfigured."""
     config = get_llm_config()
     if not config.is_configured():
         print(
@@ -119,12 +89,9 @@ def get_llm_client():
     return OpenAI(api_key=config.api_key, base_url=config.base_url)
 
 
+# the provider refused the request because a usage limit was reached
 class LLMRateLimited(RuntimeError):
-    """
-    The provider refused the request because a usage limit was reached. The
-    message is safe to show users: it never includes the provider's raw
-    error (which can contain account / organisation ids).
-    """
+    pass
 
 
 def _rate_limit_message(err: Exception) -> str:
@@ -142,9 +109,7 @@ def _rate_limit_message(err: Exception) -> str:
             "Nothing was changed.")
 
 
-# ---------------------------------------------------------------------------
-# chat() — the one function every agent calls
-# ---------------------------------------------------------------------------
+# one-shot chat completion returning the assistant's content string
 def chat(
     messages: list[dict],
     *,
@@ -154,14 +119,6 @@ def chat(
     fast: bool = False,
     max_tokens: int | None = None,
 ) -> str:
-    """
-    One-shot chat completion returning the assistant's content string.
-
-    Reasoning-model handling:
-      * passes `reasoning_effort` (configurable via LLM_REASONING_EFFORT)
-      * when a token cap is set, raises it to leave headroom for both
-        the thinking phase and the visible answer
-    """
     client = get_llm_client()
     if client is None:
         return ""
@@ -176,15 +133,12 @@ def chat(
         "temperature": temperature,
     }
 
-    # Token budget — reasoning models need more headroom
     if max_tokens is not None:
         if is_reasoning:
-            # Reserve space for internal reasoning + the actual answer
             kwargs["max_tokens"] = max(max_tokens * 4, 1500)
         else:
             kwargs["max_tokens"] = max_tokens
 
-    # Reasoning effort — Groq's convention
     if is_reasoning and config.provider == "groq":
         kwargs["reasoning_effort"] = config.reasoning_effort
 
@@ -199,8 +153,6 @@ def chat(
         raise
     content = response.choices[0].message.content or ""
 
-    # If the reasoning model somehow returned empty, surface a readable error
-    # instead of silent emptiness
     if not content and is_reasoning:
         print(
             f"[llm] Reasoning model {chosen_model!r} returned empty content. "

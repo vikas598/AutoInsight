@@ -1,17 +1,4 @@
-"""
-AutoInsight — Smoke test for the SQL Agent read path
-======================================================
-Runs the full generate → validate → execute → narrate pipeline against
-your live Postgres + Groq LLM.
-
-Prerequisites:
-  * Postgres running, autoinsight DB seeded (Steps 1-6 of DB setup)
-  * .env configured with DATABASE_URL_READ and LLM credentials
-  * All backend deps installed:  pip install -r requirements.txt
-
-Run from the backend/ directory:
-    python test_sql_agent.py
-"""
+# smoke test for the sql agent read path
 
 from __future__ import annotations
 
@@ -24,8 +11,6 @@ from app.state import new_state
 BAR = "=" * 72
 
 
-# A spread of question types — simple counts, aggregates, joins, time filters,
-# top-N, grouping. Exercises every clause the LLM needs to emit.
 TEST_QUESTIONS = [
     "how many total sales did we make in 2024?",
     "what is total revenue from vehicle sales in March 2024?",
@@ -45,7 +30,7 @@ def run_turn(question: str) -> None:
     print(BAR)
 
     state = new_state(user_query=question, session_id="test")
-    state["intent"] = "sql_read"       # bypassing supervisor for this test
+    state["intent"] = "sql_read"
 
     t0 = time.perf_counter()
     result = sql_agent_node(state)
@@ -83,7 +68,6 @@ def main() -> None:
     print("SQL AGENT — READ PATH SMOKE TEST")
     print(BAR)
 
-    # Warm the schema cache once so subsequent timings reflect agent cost only
     print("\nPre-warming schema cache...")
     svc = get_schema_service()
     schema = svc.introspect()

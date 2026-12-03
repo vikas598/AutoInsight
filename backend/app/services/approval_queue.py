@@ -1,18 +1,4 @@
-"""
-AutoInsight — Approval Queue (read-only view over LangGraph state)
-===================================================================
-Pending approvals are not stored anywhere new. A write that needs approval
-pauses the graph before `wait_approval` (interrupt_before), and the
-checkpointer keeps that thread's state. This module simply asks the
-checkpointer which threads are currently paused there.
-
-So the queue can never disagree with LangGraph: a thread is "pending" exactly
-when resuming it would run the approval handler.
-
-Scope: the API uses the persistent SQLite checkpointer (app_store), so paused
-writes — and therefore this queue — survive a restart. Any other checkpointer
-(e.g. MemorySaver in tests) works too, via checkpointer.list().
-"""
+# approval queue (read-only view over langgraph state)
 
 from __future__ import annotations
 
@@ -27,8 +13,8 @@ _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
+# one lock per session, so a decision can't be resumed twice concurrently
 def session_lock(session_id: str) -> threading.Lock:
-    """One lock per session, so a decision can't be resumed twice concurrently."""
     with _locks_guard:
         return _locks.setdefault(session_id, threading.Lock())
 
@@ -37,13 +23,8 @@ def _config(session_id: str) -> dict:
     return {"configurable": {"thread_id": session_id}}
 
 
+# the paused state for `session_id` if it is awaiting an approval decision, else None
 def pending_state(graph, session_id: str) -> dict[str, Any] | None:
-    """
-    The paused state for `session_id` if it is awaiting an approval decision,
-    else None. "Awaiting" means all of: the graph's next node is
-    wait_approval, the write requires approval, its status is still pending,
-    and a stored assessment with SQL exists to execute.
-    """
     snap = graph.get_state(_config(session_id))
     values = snap.values or {}
     assessment = values.get("write_assessment") or {}
@@ -61,10 +42,10 @@ def thread_exists(graph, session_id: str) -> bool:
     return bool(graph.get_state(_config(session_id)).values)
 
 
+# every session currently paused for approval, oldest proposal first
 def list_pending(graph) -> list[dict[str, Any]]:
-    """Every session currently paused for approval, oldest proposal first."""
     thread_ids = checkpoint_thread_ids(graph.checkpointer)
-    if thread_ids is None:                      # non-SQLite checkpointer
+    if thread_ids is None:
         thread_ids, seen = [], set()
         for cp in graph.checkpointer.list(None):
             tid = cp.config["configurable"]["thread_id"]
@@ -80,7 +61,6 @@ def list_pending(graph) -> list[dict[str, Any]]:
         a = p["assessment"]
         items.append({
             "session_id":  tid,
-            # Sessions from before databases had ids belong to the dealership
             "connection_id": p["values"].get("connection_id") or DEFAULT_CONNECTION_ID,
             "user_id":       p["values"].get("user_id"),
             "requested_by":  p["values"].get("requested_by"),

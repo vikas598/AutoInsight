@@ -1,18 +1,4 @@
-"""
-AutoInsight — LangGraph State Object
-=====================================
-The TypedDict carried through every node in the StateGraph.
-
-LangGraph merges nodes' return dicts into this state by key. A node returns
-ONLY the fields it changed; everything else is preserved automatically.
-
-Field groups:
-  * conversation      — raw user turn & accumulated chat history
-  * router outputs    — Supervisor's classification of intent
-  * execution outputs — results from SQL / ML agents
-  * guard rails       — retry counting, approval gating, error tracking
-  * final response    — narrative + viz handed back to the frontend
-"""
+# langgraph state object
 
 from __future__ import annotations
 
@@ -36,9 +22,6 @@ Intent = Literal[
 ApprovalStatus = Literal["not_required", "pending", "approved", "rejected"]
 
 
-# ---------------------------------------------------------------------------
-# Nested payload shapes
-# ---------------------------------------------------------------------------
 class SchemaContext(TypedDict, total=False):
     tables: list[dict[str, Any]]
     relationships: list[dict[str, Any]]
@@ -69,11 +52,8 @@ class VizConfig(TypedDict, total=False):
     title: str
 
 
+# serialized SafetyPipeline.Assessment
 class WriteAssessment(TypedDict, total=False):
-    """
-    Serialized SafetyPipeline.Assessment. Carried across the wait_approval
-    interrupt so the agent can reconstruct the write to execute.
-    """
     sql: str
     operation: str
     target_table: str
@@ -87,62 +67,51 @@ class WriteAssessment(TypedDict, total=False):
     error: str | None
 
 
-# ---------------------------------------------------------------------------
-# Main state object
-# ---------------------------------------------------------------------------
+# the single state object flowing through the LangGraph
 class AutoInsightState(TypedDict, total=False):
-    """The single state object flowing through the LangGraph."""
 
-    # ---- Conversation ----
     messages: list[BaseMessage]
+    conversation_context: str
     user_query: str
     session_id: str
-    connection_id: str                    # database this session works on (fixed per session)
-    user_id: int | None                   # who owns the session (None: scripts / tests)
-    requested_by: str | None              # the owner's email, for the audit log
+    connection_id: str
+    user_id: int | None
+    requested_by: str | None
 
-    # ---- Router outputs ----
     intent: Intent | None
     plan: list[str]
     current_step: int
 
-    # ---- Schema context ----
     schema_context: SchemaContext
 
-    # ---- SQL agent outputs ----
     sql_query: str
     query_result: QueryResult
     risk_score: int
     preview_result: QueryResult
-    write_assessment: WriteAssessment     # NEW — carries pipeline Assessment
+    write_assessment: WriteAssessment
 
-    # ---- ML agent outputs ----
     ml_result: MLResult
 
-    # ---- Visualization ----
     viz_config: VizConfig
 
-    # ---- Guard rails ----
     error: str | None
     retry_count: int
     requires_approval: bool
     approval_status: ApprovalStatus
-    approved_by: str | None               # NEW — who approved/rejected
+    approved_by: str | None
 
-    # ---- Final response ----
     response: str
 
 
-# ---------------------------------------------------------------------------
-# Factory
-# ---------------------------------------------------------------------------
+# build a fresh state for a new user turn
 def new_state(
     user_query: str, session_id: str, connection_id: str = DEFAULT_CONNECTION_ID,
     user_id: int | None = None, requested_by: str | None = None,
+    conversation_context: str = "",
 ) -> AutoInsightState:
-    """Build a fresh state for a new user turn."""
     return AutoInsightState(
         messages=[],
+        conversation_context=conversation_context,
         user_query=user_query,
         session_id=session_id,
         connection_id=connection_id,
@@ -168,6 +137,5 @@ def new_state(
     )
 
 
-# Configuration constants used by the graph & routing
 MAX_RETRIES = 2
 RISK_SCORE_THRESHOLD = 50

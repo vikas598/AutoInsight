@@ -1,16 +1,4 @@
-"""
-AutoInsight — End-to-end test for the Visualization Service
-=============================================================
-Runs 6 queries through the full graph, generates chart configs, and
-builds a PDF report containing all of them.
-
-Prerequisites:
-    * Steps 1-7 all working
-    * pip install reportlab matplotlib
-
-Run from backend/:
-    python test_visualization.py
-"""
+# end-to-end test for the visualization service
 
 from __future__ import annotations
 
@@ -26,17 +14,17 @@ BAR = "=" * 72
 
 
 QUERIES = [
-    "how many sales did we make in 2024?",                        # KPI (1 number)
-    "monthly total revenue over the last 2 years",                # time-series line
-    "top 5 car models by units sold",                             # bar chart
-    "forecast sales for the next 3 months",                       # forecast_line
-    "cluster our customers by spending behavior",                 # scatter (cluster)
-    "find anomalies in sales transactions",                       # scatter (anomaly)
+    "how many sales did we make in 2024?",
+    "monthly total revenue over the last 2 years",
+    "top 5 car models by units sold",
+    "forecast sales for the next 3 months",
+    "cluster our customers by spending behavior",
+    "find anomalies in sales transactions",
 ]
 
 
+# invoke the graph for one query and return a session entry
 def run_turn(graph, query: str) -> dict:
-    """Invoke the graph for one query and return a session entry."""
     print(f"\n{BAR}")
     print(f"Q: {query}")
     print(BAR)
@@ -63,7 +51,6 @@ def run_turn(graph, query: str) -> dict:
     for line in (final.get("response") or "")[:400].split("\n"):
         print(f"    {line}")
 
-    # Build session entry for the PDF
     qr = final.get("query_result") or {}
     return {
         "user_query": query,
@@ -87,9 +74,6 @@ def main() -> None:
         except Exception as e:
             print(f"\n  CRASHED: {type(e).__name__}: {e}")
 
-    # ------------------------------------------------------------
-    # Build the PDF
-    # ------------------------------------------------------------
     print(f"\n{BAR}")
     print("Building PDF report...")
     print(BAR)

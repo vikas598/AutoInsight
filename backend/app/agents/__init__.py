@@ -1,4 +1,4 @@
-"""Agent nodes for the LangGraph StateGraph."""
+# agent nodes for the langgraph stategraph
 from app.agents.ml_agent import ml_agent_node
 from app.agents.sql_agent import sql_agent_node
 from app.agents.supervisor import supervisor_node

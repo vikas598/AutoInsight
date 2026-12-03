@@ -1,21 +1,4 @@
-"""
-AutoInsight — App metadata store (SQLite)
-==========================================
-The app's OWN state, kept in a small SQLite file so it survives restarts.
-It never holds the analysed database's tables — only what AutoInsight needs
-to remember about its own sessions:
-
-  * LangGraph checkpoints — per-session graph state, including writes paused
-    for approval (tables `checkpoints` / `writes`, created by SqliteSaver)
-  * session_history      — one row per answered turn, used for PDF export
-
-Every history row carries the `connection_id` of the database the session
-works on (see app/connections.py). The registry of connected databases is
-kept in this file too (table `connections`).
-
-Location: data/app.db relative to the working directory (run the API from
-backend/, like logs/ and reports/). Override with APP_DB_PATH.
-"""
+# app metadata store (sqlite)
 
 from __future__ import annotations
 
@@ -28,7 +11,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-# The built-in database used when no connection is named (tests, scripts)
 DEFAULT_CONNECTION_ID = "dealership"
 
 
@@ -39,19 +21,14 @@ def _db_path() -> Path:
 
 
 def _connect() -> sqlite3.Connection:
-    # check_same_thread=False: FastAPI runs sync routes in a thread pool.
-    # Every user of a connection below serialises access with a lock.
     conn = sqlite3.connect(_db_path(), check_same_thread=False)
-    conn.execute("PRAGMA journal_mode=WAL")      # readers don't block the writer
+    conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
-# ---------------------------------------------------------------------------
-# LangGraph checkpointer
-# ---------------------------------------------------------------------------
+# process-wide SqliteSaver (it locks internally, so one connection is safe)
 @lru_cache(maxsize=1)
 def get_checkpointer():
-    """Process-wide SqliteSaver (it locks internally, so one connection is safe)."""
     from langgraph.checkpoint.sqlite import SqliteSaver
 
     saver = SqliteSaver(_connect())
@@ -59,12 +36,8 @@ def get_checkpointer():
     return saver
 
 
+# distinct thread ids in a SqliteSaver, read with one query instead of loading every
 def checkpoint_thread_ids(checkpointer) -> list[str] | None:
-    """
-    Distinct thread ids in a SqliteSaver, read with one query instead of
-    loading every checkpoint. Returns None for other checkpointer types so
-    the caller can fall back to checkpointer.list().
-    """
     conn = getattr(checkpointer, "conn", None)
     lock = getattr(checkpointer, "lock", None)
     if not isinstance(conn, sqlite3.Connection) or lock is None:
@@ -76,11 +49,8 @@ def checkpoint_thread_ids(checkpointer) -> list[str] | None:
     return [r[0] for r in rows]
 
 
-# ---------------------------------------------------------------------------
-# Session history (for PDF export)
-# ---------------------------------------------------------------------------
+# append-only per-session turn history
 class SessionHistory:
-    """Append-only per-session turn history."""
 
     def __init__(self) -> None:
         self._conn = _connect()
@@ -99,7 +69,6 @@ class SessionHistory:
                 "CREATE INDEX IF NOT EXISTS ix_session_history_session "
                 "ON session_history (session_id, id)"
             )
-            # Rows written before databases had ids belong to the dealership
             self._conn.execute(
                 "UPDATE session_history SET connection_id = ? WHERE connection_id = 'default'",
                 (DEFAULT_CONNECTION_ID,),
@@ -123,8 +92,8 @@ class SessionHistory:
                 ),
             )
 
+    # the database a session's history was recorded against, if any
     def connection_of(self, session_id: str) -> str | None:
-        """The database a session's history was recorded against, if any."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT connection_id FROM session_history WHERE session_id = ? ORDER BY id LIMIT 1",
@@ -132,14 +101,29 @@ class SessionHistory:
             ).fetchone()
         return row[0] if row else None
 
+    # every recorded turn of a session, oldest first
     def get(self, session_id: str) -> list[dict[str, Any]]:
-        """Every recorded turn of a session, oldest first."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT entry FROM session_history WHERE session_id = ? ORDER BY id",
                 (session_id,),
             ).fetchall()
         return [json.loads(r[0]) for r in rows]
+
+    # recent user/assistant turns, bounded for prompts
+    def conversation_context(self, session_id: str, turns: int = 6) -> str:
+        entries = self.get(session_id)[-turns:]
+        if not entries:
+            return ""
+        lines = []
+        for entry in entries:
+            question = str(entry.get("user_query") or "").strip()
+            answer = str(entry.get("response") or "").strip()
+            if question:
+                lines.append(f"User: {question[:500]}")
+            if answer:
+                lines.append(f"Assistant: {answer[:1000]}")
+        return "\n".join(lines)
 
 
 @lru_cache(maxsize=1)

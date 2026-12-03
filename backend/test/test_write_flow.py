@@ -1,13 +1,4 @@
-"""
-AutoInsight — End-to-end write-flow smoke test  (with as_node fix)
-====================================================================
-Fix: graph.update_state() must specify as_node="supervisor" so LangGraph
-re-routes through sql_agent on resume instead of auto-advancing past the
-wait_approval interrupt.
-
-Run from backend/:
-    python test_write_flow.py
-"""
+# end-to-end write-flow smoke test (with as_node fix)
 
 from __future__ import annotations
 
@@ -43,27 +34,20 @@ def show_state(state: dict, label: str) -> None:
         print(f"  response         : {state['response'][:200]}")
 
 
+# if paused for approval, post the decision with as_node="supervisor" (so LangGraph
 def resume_if_paused(graph, config, first_state, decision: str, by: str = "test-script"):
-    """
-    If paused for approval, post the decision with as_node="supervisor"
-    (so LangGraph re-routes to sql_agent instead of auto-advancing to respond),
-    then resume with invoke(None).
-    """
     if first_state.get("approval_status") == "pending":
         print(f"\n  → Simulating user decision: {decision!r}")
         graph.update_state(
             config,
             {"approval_status": decision, "approved_by": by},
-            as_node="supervisor",      # ← THE FIX
+            as_node="supervisor",
         )
         return graph.invoke(None, config=config)
     print(f"\n  → Low risk, auto-approved. No pause.")
     return first_state
 
 
-# ---------------------------------------------------------------------------
-# Case 1 — Low-risk INSERT (auto-approved)
-# ---------------------------------------------------------------------------
 def test_insert_lead(graph) -> None:
     section("CASE 1 — INSERT a new lead (likely auto-approved)")
 
@@ -97,9 +81,6 @@ def test_insert_lead(graph) -> None:
     print(f"  Verdict: {'PASS' if count == 1 else 'FAIL — lead not persisted'}")
 
 
-# ---------------------------------------------------------------------------
-# Case 2 — UPDATE vehicle, REJECT
-# ---------------------------------------------------------------------------
 def test_reject_update(graph) -> None:
     section("CASE 2 — UPDATE vehicle status (pauses), REJECT")
 
@@ -125,9 +106,6 @@ def test_reject_update(graph) -> None:
     print(f"  Verdict: {'PASS' if after == before else 'FAIL — mutated after rejection'}")
 
 
-# ---------------------------------------------------------------------------
-# Case 3 — Bulk DELETE, REJECT
-# ---------------------------------------------------------------------------
 def test_reject_bulk_delete(graph) -> None:
     section("CASE 3 — DELETE all lost leads (high risk), REJECT")
 
@@ -153,9 +131,6 @@ def test_reject_bulk_delete(graph) -> None:
     print(f"  Verdict: {'PASS' if after == before else 'FAIL — leads deleted after rejection'}")
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 def main() -> None:
     print(f"{BAR}\nSQL AGENT — WRITE FLOW END-TO-END TEST\n{BAR}")
     print(f"RISK_THRESHOLD = {RISK_THRESHOLD}")

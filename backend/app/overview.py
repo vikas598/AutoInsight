@@ -1,50 +1,4 @@
-"""
-AutoInsight — Overview dashboards as specs (any database)
-=========================================================
-The Overview page of a database is described by an *overview spec* in its
-profile, compiled to SQL by the same validated builder as the insights specs
-(app/insights.py: columns checked against the schema, identifiers quoted,
-filter values bound — never SQL text from a spec):
-
-    {
-      "date": {"table": "orders", "column": "order_date", "noun": "orders"},
-      "kpis": [                                   # 2-5 key figures
-        {"id": "revenue", "label": "Revenue", "unit": "money", "agg": "sum", "value": "total_amount",
-         "filters": [...], "caption": "Orders not cancelled or returned"},
-        {"id": "customers", "label": "Customers who ordered", "unit": "count",
-         "agg": "count_distinct", "value": "customer_id"},
-        {"id": "no_show", "label": "No-show rate", "unit": "ratio", "agg": "share",
-         "match": [{"column": "status", "op": "eq", "value": "no_show"}]},
-        {"id": "billed", "label": "Billed revenue", "unit": "money", "agg": "sum", "value": "net_amount",
-         "table": "invoices", "date_column": "invoice_date"},          # own table and date
-        {"id": "stock", "label": "Available inventory", "unit": "count", "agg": "count",
-         "table": "vehicles", "snapshot": true, "filters": [...]}    # not tied to the period
-      ],
-      "trend": {"title": "Orders by month", "series": ["orders", "revenue"]},   # 1-2 dated KPIs
-      "breakdowns": [                             # 0-2 "top N" tables
-        {"id": "categories", "title": "Revenue by category", "table": "order_items",
-         "joins": [{"table": "products", "on": [["product_id", "id"]]},
-                   {"table": "orders", "on": [["order_id", "id"]]}],
-         "date_column": "orders.order_date", "group_by": ["products.category"], "group_label": "Category",
-         "measures": [{"id": "revenue", "label": "Revenue", "unit": "money", "agg": "sum", "value": "line_total"}],
-         "sort": "revenue", "limit": 8}
-      ],
-      "status": {"title": "Orders by status", "table": "orders", "column": "status",
-                 "date_column": "order_date", "highlight": "delivered"}   # date_column optional
-    }
-
-Aggregates: count, sum, avg, count_distinct (of a column), share (fraction of
-rows matching `match` filters). Values use the insights expression language.
-
-Periods come from the data, never today's date: each calendar year with
-records in the main date column, plus "all". A comparison with the previous
-year is offered only when the data fully covers both years.
-
-Where specs come from: curated for the built-in databases; proposed by the
-LLM for databases added by URI (validated, cached with the profile); else a
-generic overview derived from the schema (records per period and month, and
-a breakdown by the first categorical column).
-"""
+# overview dashboards as specs (any database)
 
 from __future__ import annotations
 
@@ -64,15 +18,12 @@ AGGS = _BASE_AGGS | {"count_distinct", "share"}
 MAX_BREAKDOWN_ROWS = 15
 
 
-# ===========================================================================
-# Periods (as in the original dealership dashboard)
-# ===========================================================================
 @dataclass(frozen=True)
 class Period:
     id: str
     label: str
-    start: date          # inclusive
-    end: date            # exclusive
+    start: date
+    end: date
 
     def as_dict(self, complete: bool | None = None) -> dict[str, Any]:
         d = {"id": self.id, "label": self.label, "start": self.start.isoformat(), "end_exclusive": self.end.isoformat()}
@@ -101,9 +52,6 @@ def _as_date(v: Any) -> date:
     return v.date() if isinstance(v, datetime) else v
 
 
-# ===========================================================================
-# Compiling one aggregate
-# ===========================================================================
 def _measure(ctx, m: dict, params: dict) -> str:
     agg = m.get("agg", "count")
     if agg not in AGGS:
@@ -121,8 +69,8 @@ def _measure(ctx, m: dict, params: dict) -> str:
     return f"COALESCE(SUM({val}), 0)::float" if agg == "sum" else f"AVG({val})::float"
 
 
+# sQL for one KPI over [:start, :end) (or all rows for snapshots)
 def _kpi_sql(schema: Schema, spec: dict, k: dict, grouped_by_month: bool = False) -> tuple[str, dict]:
-    """SQL for one KPI over [:start, :end) (or all rows for snapshots)."""
     _check_meta(k, "key figure")
     date_spec = spec["date"]
     snapshot = bool(k.get("snapshot"))
@@ -166,7 +114,6 @@ def _breakdown_sql(schema: Schema, spec: dict, b: dict) -> tuple[str, dict]:
     date_col = ctx.column(str(b.get("date_column") or (spec["date"]["column"] if table == spec["date"]["table"] else "")), date=True)
     where = [f"{date_col} >= :start", f"{date_col} < :end"] + ctx.filters(b.get("filters"), params)
     limit = max(1, min(MAX_BREAKDOWN_ROWS, int(b.get("limit", 8))))
-    # Ties: by the other measures (in the order listed), then by label
     order = [sort] + [m["id"] for m in measures if m["id"] != sort]
     order_sql = ", ".join(f"{ctx.q(o)} DESC NULLS LAST" for o in order)
     return (f"SELECT {label} AS label, {', '.join(selects)} FROM {from_sql} WHERE {' AND '.join(where)} "
@@ -190,11 +137,8 @@ def _status_sql(schema: Schema, spec: dict, s: dict) -> tuple[str, dict, list[st
     return sql, params, allowed
 
 
-# ===========================================================================
-# Validation
-# ===========================================================================
+# the usable part of an overview spec, plus a reason for each part dropped
 def validate(spec: dict | None, schema: Schema) -> tuple[dict, list[str]]:
-    """The usable part of an overview spec, plus a reason for each part dropped."""
     problems: list[str] = []
     spec = spec if isinstance(spec, dict) else {}
     d = spec.get("date") or {}
@@ -242,9 +186,6 @@ def validate(spec: dict | None, schema: Schema) -> tuple[dict, list[str]]:
     return clean, problems
 
 
-# ===========================================================================
-# A generic overview from the schema alone
-# ===========================================================================
 def derived_spec(profile, schema: Schema) -> dict:
     if not profile.date_column or "." not in profile.date_column:
         return {}
@@ -321,8 +262,8 @@ def generate_spec(profile, schema: Schema) -> dict | None:
 _specs: dict[str, tuple[dict, list[str], str]] = {}
 
 
+# (spec, problems, source); source is builtin, generated or derived
 def get_spec(connection_id: str | None = None) -> tuple[dict, list[str], str]:
-    """(spec, problems, source); source is builtin, generated or derived."""
     from app.connections import current_connection_id
     from app.profiles import get_profile, save_profile
 
@@ -354,15 +295,12 @@ def forget_spec(connection_id: str) -> None:
     _specs.pop(connection_id, None)
 
 
-# ===========================================================================
-# Building the dashboard
-# ===========================================================================
 def _meta(m: dict) -> dict:
     return {"id": m["id"], "label": m["label"], "unit": m.get("unit", "number")}
 
 
+# the Overview payload for the current database
 def build_overview(period: str | None = None) -> dict[str, Any]:
-    """The Overview payload for the current database. ValueError for an unknown period."""
     spec, problems, source = get_spec()
     now = datetime.now(timezone.utc).isoformat()
     if not spec:

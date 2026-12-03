@@ -1,15 +1,4 @@
-"""
-AutoInsight — Write flow diagnostic
-=====================================
-Streams the graph node-by-node to show exactly which nodes run and when.
-Use this to prove whether wait_approval runs on resume (and if so, what it
-returns).
-
-Run from backend/:
-    PYTHONPATH=. python test/diagnose_write_flow.py
-
-Reads output. Writes nothing to the DB (sends a rejection, never approves).
-"""
+# write flow diagnostic
 
 from __future__ import annotations
 
@@ -32,9 +21,6 @@ def main() -> None:
         session_id=thread_id,
     )
 
-    # ----------------------------------------------------------------
-    # FIRST INVOKE — streamed
-    # ----------------------------------------------------------------
     print(f"\n{BAR}\nFIRST INVOKE — streaming every node that runs\n{BAR}")
     for i, chunk in enumerate(graph.stream(state, config=config)):
         for node_name, updates in chunk.items():
@@ -52,9 +38,6 @@ def main() -> None:
             else:
                 print(f"       returned: {type(updates).__name__}")
 
-    # ----------------------------------------------------------------
-    # SNAPSHOT at interrupt
-    # ----------------------------------------------------------------
     print(f"\n{BAR}\nSTATE SNAPSHOT after first invoke\n{BAR}")
     snap = graph.get_state(config)
     print(f"  next node(s)       : {snap.next}")
@@ -62,9 +45,6 @@ def main() -> None:
     print(f"  approval_status    : {snap.values.get('approval_status')}")
     print(f"  has write_assessment: {bool(snap.values.get('write_assessment'))}")
 
-    # ----------------------------------------------------------------
-    # UPDATE STATE with rejection
-    # ----------------------------------------------------------------
     print(f"\n{BAR}\nUPDATING STATE to approval_status=rejected\n{BAR}")
     graph.update_state(config, {"approval_status": "rejected",
                                 "approved_by": "diag-script"})
@@ -72,9 +52,6 @@ def main() -> None:
     print(f"  next node(s) after update : {snap.next}")
     print(f"  approval_status           : {snap.values.get('approval_status')}")
 
-    # ----------------------------------------------------------------
-    # RESUME — streamed
-    # ----------------------------------------------------------------
     print(f"\n{BAR}\nRESUME (invoke(None)) — streaming every node that runs\n{BAR}")
     ran = []
     for i, chunk in enumerate(graph.stream(None, config=config)):
@@ -96,9 +73,6 @@ def main() -> None:
     print(f"  Nodes that ran on resume: {ran}")
     print(f"  wait_approval ran?       {'YES' if 'wait_approval' in ran else 'NO'}")
 
-    # ----------------------------------------------------------------
-    # FINAL STATE
-    # ----------------------------------------------------------------
     print(f"\n{BAR}\nFINAL STATE\n{BAR}")
     snap = graph.get_state(config)
     for k in ("requires_approval", "approval_status", "response"):

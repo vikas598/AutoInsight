@@ -1,13 +1,4 @@
-"""
-AutoInsight — Smoke test for the LangGraph skeleton
-====================================================
-Exercises every route through the graph with the stub agents to confirm
-the state machine is wired correctly.
-
-Run from the backend/ directory:
-    pip install langgraph langchain-core
-    python test_graph.py
-"""
+# smoke test for the langgraph skeleton
 
 from __future__ import annotations
 
@@ -18,8 +9,8 @@ from app.graph import build_graph
 from app.state import new_state
 
 
+# invoke the graph once with a fresh session id
 def run_turn(graph, user_query: str, label: str) -> dict:
-    """Invoke the graph once with a fresh session id."""
     print(f"\n{'=' * 60}")
     print(f"TEST: {label}")
     print(f"Query: {user_query!r}")
@@ -44,8 +35,8 @@ def run_turn(graph, user_query: str, label: str) -> dict:
     return final_state, config
 
 
+# full write cycle: request → interrupt → approve → execute
 def test_write_with_approval(graph):
-    """Full write cycle: request → interrupt → approve → execute."""
     print(f"\n{'=' * 60}")
     print("TEST: SQL write with approval flow")
     print("=" * 60)
@@ -53,7 +44,6 @@ def test_write_with_approval(graph):
     session_id = str(uuid.uuid4())
     config = {"configurable": {"thread_id": session_id}}
 
-    # ---- First invocation: should pause at wait_approval ----
     state = new_state(
         user_query="update the status of vehicle 123 to reserved",
         session_id=session_id,
@@ -65,13 +55,11 @@ def test_write_with_approval(graph):
     print(f"  approval_status  : {first_result.get('approval_status')}")
     print(f"  sql_query        : {first_result.get('sql_query')}")
 
-    # ---- Simulate user clicking 'Approve' ----
     graph.update_state(
         config,
         {"approval_status": "approved"},
     )
 
-    # ---- Resume ----
     final = graph.invoke(None, config=config)
 
     print("\nAfter resume (approved):")
@@ -82,14 +70,12 @@ def test_write_with_approval(graph):
 def main():
     graph = build_graph()
 
-    # ---- Each test exercises one route through the graph ----
     run_turn(graph, "how many sales did we make in 2024?", "SQL read")
     run_turn(graph, "forecast sales for next quarter",     "ML forecast")
     run_turn(graph, "cluster our customers by spending",   "ML cluster")
     run_turn(graph, "find anomalies in sales",             "ML anomaly")
     run_turn(graph, "",                                    "Empty query → clarification")
 
-    # ---- Approval flow needs a separate helper ----
     test_write_with_approval(graph)
 
     print("\n" + "=" * 60)

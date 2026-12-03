@@ -1,23 +1,10 @@
-"""
-AutoInsight — Smoke test for the Schema Service
-=================================================
-Exercises every stage of the schema pipeline against the live Postgres DB.
-
-Prerequisites:
-  * Postgres running with the autoinsight DB
-  * .env configured with DATABASE_URL_READ and DATABASE_URL_WRITE
-  * schema.sql, db_users.sql, and seed.sql all applied
-
-Run from the backend/ directory:
-    python test_schema.py
-"""
+# smoke test for the schema service
 
 from __future__ import annotations
 
 from app.services.schema_service import SchemaService
 
 
-# Pretty divider
 BAR = "=" * 70
 
 
@@ -75,7 +62,6 @@ def test_validation(svc: SchemaService) -> None:
     print(BAR)
 
     cases: list[tuple[str, bool]] = [
-        # (sql, expected_valid)
         ("SELECT * FROM sales",                                                   True),
         ("SELECT customer_id, sale_price FROM sales WHERE sale_date > '2024-01-01'", True),
         ("SELECT s.customer_id, s.sale_price FROM sales s",                       True),
@@ -110,7 +96,7 @@ def test_caching(svc: SchemaService) -> None:
 
 
 def main() -> None:
-    svc = SchemaService(use_llm=False)     # stub-mode enrichment
+    svc = SchemaService(use_llm=False)
 
     test_discovery(svc)
     test_enum_extraction(svc)

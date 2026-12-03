@@ -1,56 +1,4 @@
-"""
-AutoInsight — Insights as specs (forecast, segments, anomalies on any database)
-================================================================================
-The three analyses (SARIMA forecast, K-Means segmentation, Isolation Forest
-anomaly detection — app/services/ml_service.py, unchanged) need data shaped a
-certain way: a monthly series, one row per entity with a few numeric
-features, one row per record with a few numeric features. A *spec* says how
-to get that data from a particular database:
-
-    {
-      "forecast": [                                   # one or more metrics
-        {"id": "orders", "label": "Number of orders", "unit": "count",
-         "table": "orders", "date_column": "order_date", "agg": "count",
-         "filters": [{"column": "status", "op": "not_in", "values": ["cancelled"]}]},
-        {"id": "revenue", "label": "Revenue", "unit": "money", "table": "orders",
-         "date_column": "order_date", "agg": "sum", "value": "total_amount"}
-      ],
-      "segments": {
-        "entity": "customer", "entity_plural": "customers",
-        "table": "customers", "key": "id",
-        "fact": {"table": "orders", "fk": "customer_id", "filters": [...]},
-        "features": [
-          {"id": "num_orders", "label": "orders", "title": "How often they order", "unit": "count", "agg": "count"},
-          {"id": "total_spend", "label": "total spend", "unit": "money", "agg": "sum", "value": "total_amount"}
-        ]
-      },
-      "anomalies": {
-        "entity": "order", "entity_plural": "orders", "table": "orders", "key": "id",
-        "joins": [{"table": "products", "on": [["product_id", "id"]]}],
-        "features": [
-          {"id": "total_amount", "label": "Order total", "unit": "money", "value": "total_amount"},
-          {"id": "discount_pct", "label": "Discount share", "unit": "ratio",
-           "value": {"div": ["discount_amount", "gross_amount"]}}
-        ],
-        "compare": {"bars": ["gross_amount", "total_amount"], "warn_if_below": ["total_amount", "cost"]}
-      }
-    }
-
-A *value* is a column ("col" of the main table, or "table.col" of a joined
-one), {"mul": [a, b]}, {"div": [a, b]} or, for anomalies,
-{"count_related": {"table": t, "fk": col_in_t, "local": col_in_main}}.
-
-Safety: specs are data, never SQL. Every table and column is checked
-against the discovered schema (and its type: dates for date columns, numbers
-for values), identifiers are quoted by the dialect, filter values are bound
-parameters. Invalid analyses are dropped with a reason, not run.
-
-Where specs come from: the built-in databases have curated ones (in
-builtin_connections.json, via their profile); a database added by URI gets
-one proposed by the LLM from its schema (validated the same way, cached with
-its profile); without an LLM a minimal one is derived (forecast the number
-of records per month of the profile's main date column).
-"""
+# insights as specs (forecast, segments, anomalies on any database)
 
 from __future__ import annotations
 
@@ -76,18 +24,16 @@ _NUMERIC = re.compile(r"(INT|NUMERIC|DECIMAL|REAL|DOUBLE|FLOAT|MONEY)", re.I)
 _DATE = re.compile(r"(DATE|TIMESTAMP)", re.I)
 
 
+# a spec refers to something that doesn't exist or doesn't fit
 class SpecError(ValueError):
-    """A spec refers to something that doesn't exist or doesn't fit."""
+    pass
 
 
-# ===========================================================================
-# Compiling values and filters to SQL
-# ===========================================================================
 @dataclass
 class _Ctx:
     schema: Schema
-    q: Any                                  # identifier quoting function
-    tables: dict[str, tuple[str, TableInfo]]  # table key -> (alias, info); "" = main table
+    q: Any
+    tables: dict[str, tuple[str, TableInfo]]
     main: str
 
     def column(self, ref: str, numeric: bool = False, date: bool = False) -> str:
@@ -156,8 +102,8 @@ class _Ctx:
         return out
 
 
+# context with the main table aliased `b` and joins `j0, j1, …`; returns the FROM
 def _ctx(schema: Schema, main: str, joins: Any = None) -> tuple[_Ctx, str]:
-    """Context with the main table aliased `b` and joins `j0, j1, …`; returns the FROM clause."""
     engine = get_connection_manager().read_engine
     q = engine.dialect.identifier_preparer.quote_identifier
     info = schema.tables.get(main)
@@ -193,9 +139,6 @@ def _check_meta(item: dict, what: str) -> None:
         raise SpecError(f"{what} `{item.get('id')}` has an unknown unit")
 
 
-# ===========================================================================
-# SQL for each analysis
-# ===========================================================================
 def forecast_sql(schema: Schema, m: dict) -> tuple[str, dict]:
     _check_meta(m, "forecast metric")
     ctx, from_sql = _ctx(schema, str(m.get("table")), m.get("joins"))
@@ -282,11 +225,8 @@ def anomalies_sql(schema: Schema, a: dict) -> tuple[str, dict]:
     return sql, params
 
 
-# ===========================================================================
-# Validation: keep what compiles, explain what doesn't
-# ===========================================================================
+# the usable part of `spec`, plus a reason for every part dropped
 def validate(spec: dict | None, schema: Schema) -> tuple[dict, list[str]]:
-    """The usable part of `spec`, plus a reason for every part dropped."""
     clean: dict = {}
     problems: list[str] = []
     spec = spec if isinstance(spec, dict) else {}
@@ -315,8 +255,8 @@ def validate(spec: dict | None, schema: Schema) -> tuple[dict, list[str]]:
     return clean, problems
 
 
+# what the Insights page needs to offer the analyses (no SQL)
 def catalog(spec: dict) -> dict:
-    """What the Insights page needs to offer the analyses (no SQL)."""
     def feats(fs):
         return [{"id": f["id"], "label": f["label"], "title": f.get("title"), "unit": f.get("unit", "number")} for f in fs]
     out: dict = {"forecast": [], "segments": None, "anomalies": None}
@@ -331,17 +271,14 @@ def catalog(spec: dict) -> dict:
     return out
 
 
-# ===========================================================================
-# Running an analysis
-# ===========================================================================
 def _read(sql: str, params: dict) -> pd.DataFrame:
     engine = get_connection_manager().read_engine
     with engine.connect() as conn:
         return pd.read_sql(text(sql), conn, params=params)
 
 
+# models can't take NaN: use each column's median (0 if all missing)
 def _fill_missing(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
-    """Models can't take NaN: use each column's median (0 if all missing)."""
     for c in cols:
         df[c] = pd.to_numeric(df[c], errors="coerce").astype(float)
         med = df[c].median()
@@ -349,8 +286,8 @@ def _fill_missing(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return df
 
 
+# the forecast metric asked for: by id, else by words in the question, else the first
 def pick_metric(spec: dict, query: str = "", metric_id: str | None = None) -> dict:
-    """The forecast metric asked for: by id, else by words in the question, else the first."""
     metrics = spec.get("forecast") or []
     if not metrics:
         raise SpecError("no forecast is set up for this database")
@@ -378,14 +315,11 @@ def forecast(spec: dict, metric: dict, horizon: int) -> dict:
     if df.empty:
         raise ValueError("Forecast needs ≥24 monthly points, got 0")
     df["month"] = pd.to_datetime(df["month"])
-    # Months with no records count as zero (sums/counts); averages interpolate
     full = df.set_index("month").asfreq("MS")
     full["value"] = full["value"].fillna(0.0) if metric.get("agg", "count") != "avg" else full["value"].interpolate()
     df = full.reset_index()
     result = run_forecast(df, horizon=horizon)
     if _implausible(result, df["value"]):
-        # A seasonal model on ~3 years can overreact to one outlier month;
-        # the plain trend model is steadier. Keep whichever is plausible.
         plain = run_forecast(df, horizon=horizon, seasonal=False)
         if not _implausible(plain, df["value"]):
             plain["note"] = "The seasonal model gave implausible values, so a trend-only model (ARIMA) was used."
@@ -394,8 +328,8 @@ def forecast(spec: dict, metric: dict, horizon: int) -> dict:
     return result
 
 
+# negative forecasts for a never-negative series, or more than 3x the record high
 def _implausible(result: dict, history: pd.Series) -> bool:
-    """Negative forecasts for a never-negative series, or more than 3x the record high."""
     preds = [f["forecast"] for f in result["forecast"]]
     hi = float(history.max()) if len(history) else 0.0
     if (history >= 0).all() and any(p < 0 for p in preds):
@@ -421,11 +355,8 @@ def anomalies(spec: dict) -> dict:
     return run_anomaly_detection(df, cols)
 
 
-# ===========================================================================
-# Specs: built-in, generated, or derived
-# ===========================================================================
+# without an LLM: forecast the number of records per month of the main date column
 def derived_spec(profile, schema: Schema) -> dict:
-    """Without an LLM: forecast the number of records per month of the main date column."""
     if not profile.date_column or "." not in profile.date_column:
         return {}
     table, col = profile.date_column.rsplit(".", 1)
@@ -492,17 +423,11 @@ def generate_spec(profile, schema: Schema) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-# ===========================================================================
-# The usable spec of a database (cached per connection)
-# ===========================================================================
 _specs: dict[str, tuple[dict, list[str], str]] = {}
 
 
+# (spec, problems, source) for a database
 def get_spec(connection_id: str | None = None) -> tuple[dict, list[str], str]:
-    """
-    (spec, problems, source) for a database. source is "builtin",
-    "generated" or "derived". A generated spec is saved with the profile.
-    """
     from app.connections import current_connection_id
     from app.profiles import get_profile, save_profile
 
@@ -519,7 +444,7 @@ def get_spec(connection_id: str | None = None) -> tuple[dict, list[str], str]:
             profile.insights = raw
             save_profile(profile, schema)
         else:
-            retry_later = True              # e.g. the LLM was rate-limited: try again next time
+            retry_later = True
     clean, problems = validate(raw, schema) if raw else ({}, [])
     if not clean:
         clean, more = validate(derived_spec(profile, schema), schema)

@@ -1,18 +1,4 @@
-"""
-AutoInsight — Test for the Data & Settings endpoints
-=====================================================
-  * GET /api/db/dealership/system/status reports reachability, role separation and a live
-    privilege check, and never leaks a secret.
-  * GET /api/db/dealership/schema/tables/{t}/preview only serves discovered tables, binds
-    the limit, withholds contact fields, matches the database, and runs
-    with the read-only role.
-  * GET /api/db/dealership/schema and the above responses contain no secret from the
-    environment (API key, Fernet key, DB passwords/users/URLs).
-
-Read-only. Needs the database; no LLM calls beyond what /api/db/dealership/schema may
-already have cached. Run from backend/:
-    python test/test_data_settings.py
-"""
+# test for the data & settings endpoints
 
 from __future__ import annotations
 
@@ -45,8 +31,8 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         failures.append(name)
 
 
+# every secret-bearing value from the environment, plus the URL parts
 def secrets() -> list[str]:
-    """Every secret-bearing value from the environment, plus the URL parts."""
     vals = [os.environ.get(k) for k in ("LLM_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "FERNET_KEY",
                                          "DATABASE_URL", "DATABASE_URL_READ", "DATABASE_URL_WRITE")]
     for k in ("DATABASE_URL", "DATABASE_URL_READ", "DATABASE_URL_WRITE"):
@@ -67,7 +53,6 @@ def main() -> int:
     secret_values = secrets()
     print(f"  [INFO] scanning responses for {len(secret_values)} secret values")
 
-    # ---- System status ----
     print("\nGET /api/db/dealership/system/status")
     r = client.get("/api/db/dealership/system/status")
     check("200", r.status_code == 200)
@@ -81,7 +66,6 @@ def main() -> int:
     check("risk threshold reported", isinstance(s["safety"]["approval_risk_threshold"], int), str(s["safety"]["approval_risk_threshold"]))
     check("persistent approval store reported", s["safety"]["approval_store_persistent"] is True, s["safety"]["approval_store"])
 
-    # ---- Preview ----
     print("\nGET /api/db/dealership/schema/tables/{t}/preview")
     tables = [t["name"] for t in client.get("/api/db/dealership/schema").json()["tables"]]
     for t in tables:
@@ -105,7 +89,6 @@ def main() -> int:
     check("limit text -> 422", client.get("/api/db/dealership/schema/tables/sales/preview", params={"limit": "1;drop"}).status_code == 422)
     check("sales table still intact", q("SELECT COUNT(*) FROM sales")[0][0] > 0)
 
-    # ---- Secrets ----
     print("\nNo secrets in any response")
     bodies = {
         "status": client.get("/api/db/dealership/system/status").text,

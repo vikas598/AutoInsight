@@ -1,18 +1,4 @@
-"""
-AutoInsight — demo reset (Phase 6)
-===================================
-In-process (TestClient, throwaway app store); needs the clinic demo database.
-Changes clinic data on purpose and then resets it, so it ends exactly as
-database/setup_demo.py built it.
-
-  * only admins may reset; only built-in databases can be reset
-  * a reset undoes deletes and updates exactly (counts, totals, a fingerprint
-    of every invoice) and is written to the audit log
-  * new rows still get fresh ids afterwards
-
-Run from backend/:
-    PYTHONPATH=. python test/test_phase6.py
-"""
+# demo reset (phase 6)
 import sys
 import warnings
 

@@ -1,33 +1,4 @@
-"""
-AutoInsight — SQL Agent (complete)
-===================================
-Handles both intents from the Supervisor:
-
-    * sql_read   — generate → validate → execute → narrate
-    * sql_write  — generate → assess (Safety Pipeline) → interrupt for
-                   approval → execute on approval → audit → narrate
-
-Write-path flow across the LangGraph interrupt:
-
-    First invocation (approval_status not set / "not_required"):
-        _handle_write()
-            → generate SQL via LLM
-            → pipeline.assess()
-            → populate state with write_assessment, preview_result,
-              risk_score, requires_approval=True, approval_status="pending"
-            → router sends state to wait_approval, graph INTERRUPTS
-
-    Frontend posts approval decision via graph.update_state(), then resumes:
-
-    Second invocation (approval_status in {"approved","rejected"}):
-        _handle_approval()
-            → reconstruct Assessment from state["write_assessment"]
-            → pipeline.execute() OR pipeline.reject() + audit
-            → populate query_result + narrative response
-
-The Safety Pipeline (Step 5) is the deterministic muscle; this agent is
-the LangGraph glue around it + the LLM for SQL generation and narration.
-"""
+# sql agent (complete)
 
 from __future__ import annotations
 
@@ -45,12 +16,14 @@ from app.services.sql_executor import SQLExecutionError, execute_read_query
 from app.state import MAX_RETRIES, AutoInsightState, QueryResult, WriteAssessment
 
 
-# ===========================================================================
-# Prompts
-# ===========================================================================
 SQL_READ_SYSTEM_PROMPT = """You are a PostgreSQL expert working on a database that belongs to {subject}. Given the schema below and a user's natural language question, write a single SELECT query that answers it.
 
 {context}
+
+Use the recent conversation only to resolve references in the current question.
+For example, "that", "it", "those", "for the second one", and "how about March?"
+may refer to an earlier user request or result. Do not use it to change the
+database or to add constraints that the current question did not inherit.
 
 RULES:
 - Output ONLY the SQL query — no explanations, no markdown fences, no comments
@@ -134,26 +107,17 @@ SQL that ran: {sql}
 Write the confirmation message now:"""
 
 
-# ===========================================================================
-# LangGraph node — entry point
-# ===========================================================================
+# dispatch on intent
 def sql_agent_node(state: AutoInsightState) -> dict:
-    """
-    Dispatch on intent. For sql_write we also check approval_status so a
-    re-entry after the wait_approval interrupt executes rather than
-    re-generating the SQL.
-    """
     intent = state.get("intent")
 
     if intent == "sql_read":
         return _handle_read(state)
 
     if intent == "sql_write":
-        # Second pass — user already decided
         status = state.get("approval_status")
         if status in ("approved", "rejected"):
             return _handle_approval(state)
-        # First pass — prepare + assess
         return _handle_write(state)
 
     return {
@@ -162,9 +126,6 @@ def sql_agent_node(state: AutoInsightState) -> dict:
     }
 
 
-# ===========================================================================
-# READ PATH (unchanged from Step 4)
-# ===========================================================================
 def _handle_read(state: AutoInsightState) -> dict:
     user_query = (state.get("user_query") or "").strip()
     if not user_query:
@@ -174,7 +135,10 @@ def _handle_read(state: AutoInsightState) -> dict:
     schema_text = schema_svc.get_schema_text(user_query)
 
     try:
-        sql = _generate_sql(user_query, schema_text, SQL_READ_SYSTEM_PROMPT, _previous_attempt(state))
+        sql = _generate_sql(
+            user_query, schema_text, SQL_READ_SYSTEM_PROMPT, _previous_attempt(state),
+            state.get("conversation_context", ""),
+        )
     except LLMRateLimited as e:
         return _stop(str(e))
     except Exception as e:
@@ -201,23 +165,14 @@ def _handle_read(state: AutoInsightState) -> dict:
     }
 
 
-# ===========================================================================
-# WRITE PATH — Phase 1: generate + assess (before interrupt)
-# ===========================================================================
+# generate a write SQL, run it through the Safety Pipeline, and populate state with
 def _handle_write(state: AutoInsightState) -> dict:
-    """
-    Generate a write SQL, run it through the Safety Pipeline, and populate
-    state with the Assessment. The LangGraph router sees requires_approval
-    + approval_status="pending" and routes to wait_approval, where the
-    graph interrupts.
-    """
     user_query = (state.get("user_query") or "").strip()
     session_id = state.get("session_id", "unknown")
 
     if not user_query:
         return _fail(state, "No user query provided")
 
-    # A database connected without write access: say so instead of retrying
     if not get_connection_manager().writes_enabled:
         msg = ("This database is connected read-only, so I can't change its data. "
                "To allow changes, reconnect it with a write URI.")
@@ -226,9 +181,11 @@ def _handle_write(state: AutoInsightState) -> dict:
     schema_svc = get_schema_service()
     schema_text = schema_svc.get_schema_text(user_query)
 
-    # ---- 1. Generate write SQL ----
     try:
-        sql = _generate_sql(user_query, schema_text, SQL_WRITE_SYSTEM_PROMPT, _previous_attempt(state))
+        sql = _generate_sql(
+            user_query, schema_text, SQL_WRITE_SYSTEM_PROMPT, _previous_attempt(state),
+            state.get("conversation_context", ""),
+        )
     except LLMRateLimited as e:
         return _stop(str(e))
     except Exception as e:
@@ -237,20 +194,17 @@ def _handle_write(state: AutoInsightState) -> dict:
     if not sql:
         return _fail(state, "LLM returned empty SQL — try rephrasing your request")
 
-    # ---- 2. Assess via Safety Pipeline (handles stages 1-4) ----
     pipeline = get_safety_pipeline()
     assessment = pipeline.assess(
         sql, session_id=session_id, user_query=user_query,
     )
 
-    # Blocked at validation — audit and bail
     if assessment.decision == "blocked":
-        pipeline.execute(                           # audits the block
+        pipeline.execute(
             assessment, session_id=session_id, user_query=user_query,
         )
         return _fail(state, f"Safety pipeline blocked this: {assessment.error}", sql=sql)
 
-    # ---- 3. Populate state for the frontend ApprovalCard ----
     write_assessment: WriteAssessment = {
         "sql":               assessment.sql,
         "operation":         assessment.operation,
@@ -270,14 +224,13 @@ def _handle_write(state: AutoInsightState) -> dict:
         "rows":         assessment.preview_rows,
         "row_count":    assessment.affected_rows,
         "truncated":    len(assessment.preview_rows) >= 50,
-        "executed_sql": "",   # the preview SELECT, not the write — hidden
+        "executed_sql": "",
     }
 
-    # Auto-approved path (risk < threshold) — execute immediately
     if assessment.decision == "auto_approved":
         return _execute_assessment(
             assessment, state,
-            approved_by=None,     # system auto-approval
+            approved_by=None,
         ) | {
             "sql_query":        assessment.sql,
             "write_assessment": write_assessment,
@@ -285,7 +238,6 @@ def _handle_write(state: AutoInsightState) -> dict:
             "risk_score":       assessment.risk_score,
         }
 
-    # Needs human approval — pause the graph
     return {
         "sql_query":         assessment.sql,
         "write_assessment":  write_assessment,
@@ -302,14 +254,8 @@ def _handle_write(state: AutoInsightState) -> dict:
     }
 
 
-# ===========================================================================
-# WRITE PATH — Phase 2: execute after approval
-# ===========================================================================
+# runs after the wait_approval interrupt resumes
 def _handle_approval(state: AutoInsightState) -> dict:
-    """
-    Runs after the wait_approval interrupt resumes. Reads approval_status
-    and executes or rejects the write via the Safety Pipeline.
-    """
     status = state.get("approval_status")
     assessment_dict = state.get("write_assessment") or {}
     session_id = state.get("session_id", "unknown")
@@ -319,7 +265,6 @@ def _handle_approval(state: AutoInsightState) -> dict:
     if not assessment_dict.get("sql"):
         return _fail(state, "Approval resumed without a stored assessment")
 
-    # Reconstruct the Assessment dataclass for the pipeline
     assessment = Assessment(
         sql=assessment_dict["sql"],
         operation=assessment_dict["operation"],
@@ -354,17 +299,16 @@ def _handle_approval(state: AutoInsightState) -> dict:
             "error":             None,
         }
 
-    # Approved
     return _execute_assessment(assessment, state, approved_by=approved_by)
 
 
+# execute an approved assessment and build the final state update
 def _execute_assessment(
     assessment: Assessment,
     state: AutoInsightState,
     *,
     approved_by: str | None,
 ) -> dict:
-    """Execute an approved assessment and build the final state update."""
     pipeline = get_safety_pipeline()
     session_id = state.get("session_id", "unknown")
     user_query = state.get("user_query", "")
@@ -400,26 +344,27 @@ def _execute_assessment(
     }
 
 
-# ===========================================================================
-# Shared helpers
-# ===========================================================================
+# on a retry: the SQL that failed and why, so the model can correct it
 def _previous_attempt(state: AutoInsightState) -> tuple[str, str] | None:
-    """On a retry: the SQL that failed and why, so the model can correct it."""
     if state.get("retry_count", 0) > 0 and state.get("error"):
         return (state.get("sql_query") or "", str(state["error"])[:500])
     return None
 
 
+# call the LLM to produce a SQL query (read or write)
 def _generate_sql(
     user_query: str, schema_text: str, system_template: str,
     previous: tuple[str, str] | None = None,
+    conversation_context: str = "",
 ) -> str:
-    """Call the LLM to produce a SQL query (read or write)."""
     if not is_llm_available():
         raise RuntimeError("LLM not configured — set LLM_API_KEY in .env")
     profile = get_profile()
+    context = profile.prompt_context()
+    if conversation_context:
+        context = context + "\nRecent conversation:\n" + conversation_context
     system = system_template.format(
-        subject=profile.subject, context=profile.prompt_context(), schema_text=schema_text,
+        subject=profile.subject, context=context, schema_text=schema_text,
     )
     messages = [
         {"role": "system", "content": system},
@@ -445,9 +390,6 @@ def _strip_sql_markdown(text: str) -> str:
     return text.strip().rstrip(";").strip()
 
 
-# ---------------------------------------------------------------------------
-# Read-path validation (identical to Step 4)
-# ---------------------------------------------------------------------------
 _FORBIDDEN_NODES_READ = (
     exp.Insert, exp.Update, exp.Delete, exp.Drop, exp.Create,
     exp.Alter, exp.TruncateTable, exp.Merge,
@@ -480,9 +422,6 @@ def _validate_read_sql(sql: str, schema_svc) -> tuple[bool, list[str]]:
     return (len(errors) == 0, errors)
 
 
-# ---------------------------------------------------------------------------
-# Narration
-# ---------------------------------------------------------------------------
 def _narrate_read_result(user_query: str, result: QueryResult) -> str:
     if not is_llm_available():
         return _simple_read_narrative(result)
@@ -515,8 +454,8 @@ def _narrate_read_result(user_query: str, result: QueryResult) -> str:
         return _simple_read_narrative(result)
 
 
+# build a one-line confirmation for the write path
 def _narrate_write_result(user_query: str, assessment: Assessment, affected_rows: int) -> str:
-    """Build a one-line confirmation for the write path."""
     if not is_llm_available():
         return _simple_write_narrative(assessment, affected_rows)
 
@@ -555,11 +494,8 @@ def _simple_write_narrative(assessment: Assessment, affected: int) -> str:
     return f"{verb} {affected} row{'s' if affected != 1 else ''} in `{assessment.target_table}`."
 
 
-# ---------------------------------------------------------------------------
-# Error helper
-# ---------------------------------------------------------------------------
+# an error retrying can't fix (e.g
 def _stop(msg: str) -> dict:
-    """An error retrying can't fix (e.g. the AI service's usage limit): no retries."""
     return {"error": msg, "retry_count": MAX_RETRIES, "response": msg}
 
 

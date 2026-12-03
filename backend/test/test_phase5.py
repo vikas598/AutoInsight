@@ -1,21 +1,4 @@
-"""
-AutoInsight — Overview dashboards on every database (Phase 5)
-==============================================================
-Replaces test_dashboard.py (the dealership-only service it tested is gone).
-In-process (TestClient, throwaway app store); needs the four built-in demo
-databases; no LLM.
-
-  * dealership figures checked against direct SQL (as the old test did):
-    revenue, units, average, monthly trend, top models, inventory, periods
-    and the fair-comparison rule
-  * every built-in database: a meaningful overview (KPIs with values and
-    comparisons, a trend, breakdowns, a status chart)
-  * the API: period validation, 409 for a database not connected
-  * the validator: drops what doesn't fit, keeps the rest; generic fallback
-
-Run from backend/:
-    PYTHONPATH=. python test/test_phase5.py
-"""
+# overview dashboards on every database (phase 5)
 import sys
 import warnings
 from datetime import date
@@ -57,7 +40,6 @@ def overview(cid, period=None):
     return r.status_code, r.json()
 
 
-# ---- Dealership against direct SQL --------------------------------------------------
 latest = q("dealership", "SELECT MAX(EXTRACT(YEAR FROM sale_date))::int FROM sales")[0][0]
 s, ov = overview("dealership")
 check("dealership: default period is the latest year with sales", s == 200 and ov["period"]["id"] == str(latest), ov.get("period"))
@@ -95,7 +77,6 @@ check("dealership: inventory status counts", all(r["count"] == status.get(r["sta
 check("dealership: available inventory = status 'available'",
       {x["id"]: x for x in ov["kpis"]}["available"]["value"] == status.get("available", 0))
 
-# ---- Every built-in database -------------------------------------------------------------
 for cid in ("dealership", "retail", "clinic", "markets"):
     s, ov = overview(cid)
     dated = [k for k in ov.get("kpis", []) if not k["snapshot"]]
@@ -116,13 +97,11 @@ inv = q("markets", "SELECT COUNT(DISTINCT investor_id) FROM trades WHERE EXTRACT
 k = {x["id"]: x for x in overview("markets")[1]["kpis"]}
 check("markets: active investors matches SQL", k["investors"]["value"] == inv)
 
-# ---- API --------------------------------------------------------------------------------------
 check("unknown period -> 400", overview("retail", "1999")[0] == 400)
 check("over-long period -> 422", client.get("/api/db/retail/dashboard/overview", params={"period": "x" * 20}).status_code == 422)
 client.post("/api/connections/markets/disconnect")
 check("database not connected -> 409", overview("markets")[0] == 409)
 
-# ---- Validator and generic fallback -----------------------------------------------------------
 from app.overview import derived_spec, validate  # noqa: E402
 from app.profiles import get_profile  # noqa: E402
 from app.services.schema_service import get_schema_service  # noqa: E402

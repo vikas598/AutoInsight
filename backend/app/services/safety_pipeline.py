@@ -1,46 +1,4 @@
-"""
-AutoInsight — Safety Pipeline
-==============================
-The deterministic tool that gates every write operation. Six stages, each one
-a hard gate that halts the whole chain on failure:
-
-    1. AST VALIDATE       Parse via sqlglot; must be INSERT / UPDATE / DELETE,
-                          exactly one statement, no DDL anywhere in the tree.
-
-    2. SCHEMA VALIDATE    Every referenced table + column must exist
-                          (reuses SchemaService.validate_references).
-
-    3. RISK SCORING       Score 0-100 from four factors:
-                            * operation type    (DELETE > UPDATE > INSERT)
-                            * table sensitivity (sales/salespersons > rest)
-                            * WHERE specificity (none > generic > PK-based)
-                            * estimated rows    (count-same-WHERE heuristic)
-                          Scores ≥ RISK_THRESHOLD require human approval.
-
-    4. TXN PREVIEW        Open a transaction, run a SELECT with the SAME
-                          WHERE clause to show what would change, then
-                          ROLLBACK. The write is NOT executed here — the
-                          preview is purely read-only.
-
-    5. HUMAN APPROVAL     Returned to LangGraph as a wait_approval interrupt.
-                          Frontend's ApprovalCard shows preview + risk and
-                          posts the decision back via graph.update_state().
-
-    6. EXECUTE + AUDIT    On "approved", run the write in its own transaction
-                          with COMMIT, then append a JSONL audit entry.
-                          On "rejected" or any failure, audit the outcome too.
-
-Public interface (used by SQL agent write path in Step 6):
-
-    pipeline = SafetyPipeline()
-    assessment = pipeline.assess(sql, session_id=..., user_query=...)
-    # assessment is a dict with risk_score, requires_approval, preview_result, ...
-
-    # Later, after approval:
-    result = pipeline.execute(sql, assessment, approved_by="user@example.com")
-
-The SafetyPipeline is a service, not an agent — it never calls an LLM.
-"""
+# safety pipeline
 
 from __future__ import annotations
 
@@ -57,27 +15,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.db import get_connection_manager
 from app.services.audit_log import get_audit_logger
 from app.services.schema_service import Schema, get_schema_service, quote_table, table_key
-from app.services.sql_executor import _serialize   # row serializer
+from app.services.sql_executor import _serialize
 
 
-# ===========================================================================
-# Configuration
-# ===========================================================================
-# Score at which human approval is required. Writes above this threshold
-# cannot be auto-executed. Everything mutative scores >= 25 in practice,
-# so a threshold of 30 means "approve everything except trivial inserts".
 RISK_THRESHOLD = int(__import__("os").environ.get("SAFETY_RISK_THRESHOLD", "30"))
 
-# Max rows the preview SELECT returns before truncation (keeps UI responsive).
 PREVIEW_MAX_ROWS = 50
 
-# Table sensitivity (0-25): from the database's profile when it rates the
-# table (the built-in demo databases do), otherwise worked out from the
-# schema by _derived_sensitivity().
 _MONEY_COLUMN = re.compile(r"(price|amount|cost|revenue|salary|fee|balance|total|payment|refund|wage|invoice)", re.I)
 _PERSONAL_COLUMN = re.compile(r"(e_?mail|phone|mobile|address|birth|dob|gender|ssn|aadhaar|passport)", re.I)
 
-# Operation-type weights (0-40)
 OP_WEIGHTS = {
     "INSERT": 10,
     "UPDATE": 25,
@@ -85,27 +32,24 @@ OP_WEIGHTS = {
 }
 
 
-# ===========================================================================
-# Dataclass for the assessment payload
-# ===========================================================================
 Decision = Literal[
-    "auto_approved",   # risk < threshold, pipeline will execute next
-    "needs_approval",  # risk >= threshold, pipeline paused
-    "approved",        # user approved via ApprovalCard
-    "rejected",        # user rejected via ApprovalCard
-    "blocked",         # failed AST or schema validation
-    "error",           # execution raised
+    "auto_approved",
+    "needs_approval",
+    "approved",
+    "rejected",
+    "blocked",
+    "error",
 ]
 
 
+# result of `pipeline.assess()`
 @dataclass
 class Assessment:
-    """Result of `pipeline.assess()`. Fed to execute() and the frontend."""
     sql: str
-    operation: str                              # INSERT / UPDATE / DELETE
+    operation: str
     target_table: str
-    risk_score: int                             # 0-100
-    risk_factors: dict[str, int]                # per-factor breakdown
+    risk_score: int
+    risk_factors: dict[str, int]
     requires_approval: bool
     preview_columns: list[str] = field(default_factory=list)
     preview_rows: list[list[Any]] = field(default_factory=list)
@@ -131,15 +75,10 @@ class Assessment:
         }
 
 
-# ===========================================================================
-# SafetyPipeline — the public interface
-# ===========================================================================
+# stages 1-4 happen in assess()
 class SafetyPipeline:
-    """Stages 1-4 happen in assess(). Stage 6 happens in execute()."""
 
-    # -------------------------------------------------------------------
-    # Entry: assess (stages 1-4)
-    # -------------------------------------------------------------------
+    # run stages 1-4 and return an Assessment
     def assess(
         self,
         sql: str,
@@ -147,13 +86,6 @@ class SafetyPipeline:
         session_id: str = "unknown",
         user_query: str = "",
     ) -> Assessment:
-        """
-        Run stages 1-4 and return an Assessment.
-
-        Stage 1 or 2 failure → Assessment with decision="blocked" and error set.
-        Stage 3+ success → decision is either "auto_approved" or "needs_approval".
-        """
-        # ---- Stage 1: AST validate ----
         ast_ok, operation, target_table, parsed, err = _parse_and_classify(sql)
         if not ast_ok:
             return Assessment(
@@ -163,7 +95,6 @@ class SafetyPipeline:
                 requires_approval=True, decision="blocked", error=err,
             )
 
-        # ---- Stage 2: Schema validate ----
         schema_svc = get_schema_service()
         schema = schema_svc.get_schema()
         target_info = schema.tables.get(target_table)
@@ -183,7 +114,6 @@ class SafetyPipeline:
                 error="Schema validation failed: " + "; ".join(schema_errs),
             )
 
-        # ---- Stage 3: Risk score ----
         preview_cols, preview_rows, affected = _run_preview(
             sql, parsed, operation, target_table
         )
@@ -209,9 +139,7 @@ class SafetyPipeline:
             decision="needs_approval" if requires_approval else "auto_approved",
         )
 
-    # -------------------------------------------------------------------
-    # Entry: execute (stage 6)
-    # -------------------------------------------------------------------
+    # execute the write in its own transaction, write an audit entry, return a result dict
     def execute(
         self,
         assessment: Assessment,
@@ -220,13 +148,6 @@ class SafetyPipeline:
         user_query: str,
         approved_by: str | None = None,
     ) -> dict[str, Any]:
-        """
-        Execute the write in its own transaction, write an audit entry,
-        return a result dict suitable for state["query_result"].
-
-        Caller is responsible for only calling this once the user approved
-        OR when assessment.decision == "auto_approved".
-        """
         audit = get_audit_logger()
 
         if assessment.decision == "blocked":
@@ -250,7 +171,7 @@ class SafetyPipeline:
         err: str | None = None
 
         try:
-            with engine.begin() as conn:                 # txn with auto-commit
+            with engine.begin() as conn:
                 result = conn.execute(text(assessment.sql))
                 rows_affected = result.rowcount if result.rowcount is not None else 0
         except SQLAlchemyError as e:
@@ -274,9 +195,7 @@ class SafetyPipeline:
             "decision": decision_label,
         }
 
-    # -------------------------------------------------------------------
-    # Entry: reject (also audits)
-    # -------------------------------------------------------------------
+    # user chose Reject on the ApprovalCard — audit it
     def reject(
         self,
         assessment: Assessment,
@@ -285,7 +204,6 @@ class SafetyPipeline:
         user_query: str,
         rejected_by: str | None = None,
     ) -> dict[str, Any]:
-        """User chose Reject on the ApprovalCard — audit it."""
         get_audit_logger().log(
             session_id=session_id, user_query=user_query, sql=assessment.sql,
             operation=assessment.operation, target_table=assessment.target_table,
@@ -299,26 +217,17 @@ class SafetyPipeline:
         }
 
 
-# ===========================================================================
-# Stage 1 — AST parse + operation classification
-# ===========================================================================
-# Only these DML top-level nodes are allowed on the write path.
 _ALLOWED_WRITE = {exp.Insert: "INSERT", exp.Update: "UPDATE", exp.Delete: "DELETE"}
 
-# These top-level or nested types abort validation immediately.
 _FORBIDDEN = (
     exp.Drop, exp.Create, exp.Alter, exp.TruncateTable, exp.Merge,
 )
 
-# Data-changing statements. Only the top-level statement may be one of these:
-# Postgres runs a data-modifying CTE (WITH d AS (DELETE ...) INSERT ...) even
-# when nothing references it, so a nested one would execute a second, unscored
-# write hidden behind the top-level operation.
 _DML = (exp.Insert, exp.Update, exp.Delete)
 
 
+# return (ok, operation, target_table, parsed, error)
 def _parse_and_classify(sql: str):
-    """Return (ok, operation, target_table, parsed, error)."""
     try:
         parsed = sqlglot.parse_one(sql, read="postgres")
     except Exception as e:
@@ -327,7 +236,6 @@ def _parse_and_classify(sql: str):
     if parsed is None:
         return (False, None, None, None, "Empty SQL")
 
-    # No DDL anywhere in the tree
     for walked in parsed.walk():
         node = walked[0] if isinstance(walked, tuple) else walked
         if isinstance(node, _FORBIDDEN):
@@ -338,7 +246,6 @@ def _parse_and_classify(sql: str):
                     f"Only one data change per request: found a nested "
                     f"{_ALLOWED_WRITE.get(type(node), type(node).__name__)} inside the statement")
 
-    # Top-level must be INSERT / UPDATE / DELETE
     operation = None
     for cls, name in _ALLOWED_WRITE.items():
         if isinstance(parsed, cls):
@@ -348,7 +255,6 @@ def _parse_and_classify(sql: str):
         return (False, None, None, None,
                 f"Write path requires INSERT/UPDATE/DELETE — got {type(parsed).__name__}")
 
-    # Target table
     target_table = _extract_target_table(parsed, operation)
     if not target_table:
         return (False, operation, None, parsed, "Could not identify target table")
@@ -356,20 +262,13 @@ def _parse_and_classify(sql: str):
     return (True, operation, target_table, parsed, None)
 
 
+# pull the target table name out of an INSERT / UPDATE / DELETE AST
 def _extract_target_table(parsed, operation: str) -> str | None:
-    """
-    Pull the target table name out of an INSERT / UPDATE / DELETE AST.
-
-    Reads the statement's own target (`parsed.this`) rather than the first
-    table found anywhere, which with a WITH clause or INSERT ... SELECT could
-    be a source table instead of the one being written.
-    """
     target = parsed.this
-    if isinstance(target, exp.Schema):          # INSERT INTO t (cols) ...
+    if isinstance(target, exp.Schema):
         target = target.this
     if not (isinstance(target, exp.Table) and target.name):
         return None
-    # The schema's own key for the table (keeps its capitalisation), else lowercase
     wanted = table_key((target.db or "").lower() or None, target.name.lower()).lower()
     try:
         tables = get_schema_service().get_schema().tables
@@ -378,9 +277,7 @@ def _extract_target_table(parsed, operation: str) -> str | None:
         return wanted
 
 
-# ===========================================================================
-# Stage 3 — Risk scoring
-# ===========================================================================
+# return (score, factor_breakdown) where score is 0-100
 def _score_risk(
     *,
     operation: str,
@@ -389,15 +286,6 @@ def _score_risk(
     affected_rows: int,
     schema: Schema | None = None,
 ) -> tuple[int, dict[str, int]]:
-    """
-    Return (score, factor_breakdown) where score is 0-100.
-
-    Factors (max contributions):
-      * op              40
-      * table_sens      25
-      * where_spec      20
-      * est_rows        15
-    """
     f_op = OP_WEIGHTS.get(operation, 25)
     f_tbl = _table_sensitivity(schema, target_table)
     table = schema.tables.get(target_table) if schema else None
@@ -413,8 +301,8 @@ def _score_risk(
     }
 
 
+# the profile's rating for the table, else one derived from the schema
 def _table_sensitivity(schema: Schema | None, table: str) -> int:
-    """The profile's rating for the table, else one derived from the schema."""
     try:
         from app.profiles import get_profile
         rated = get_profile().table_sensitivity.get(table)
@@ -425,14 +313,8 @@ def _table_sensitivity(schema: Schema | None, table: str) -> int:
     return _derived_sensitivity(schema, table)
 
 
+# 10 for an ordinary table, more when changing it matters more: +5 / +10 other tables
 def _derived_sensitivity(schema: Schema | None, key: str) -> int:
-    """
-    10 for an ordinary table, more when changing it matters more:
-      +5 / +10  other tables depend on it (1-2 / 3+ foreign keys point at it)
-      +5        it holds money (price, amount, cost, ...)
-      +5        it holds personal details (email, phone, address, ...)
-    Capped at 25.
-    """
     table = schema.tables.get(key) if schema else None
     if table is None:
         return 10
@@ -449,19 +331,11 @@ def _derived_sensitivity(schema: Schema | None, key: str) -> int:
     return min(score, 25)
 
 
-_MAX_PINNED_IN = 10      # WHERE pk IN (...) with up to this many values still counts as targeted
+_MAX_PINNED_IN = 10
 
 
+# how targeted is the WHERE clause? no WHERE -> 20 (unbounded; worst) WHERE that
 def _where_specificity(parsed, operation: str, primary_key: list[str] | None = None) -> int:
-    """
-    How targeted is the WHERE clause?
-      no WHERE                                  -> 20   (unbounded; worst)
-      WHERE that doesn't pin the primary key    -> 10   (generic predicate)
-      every primary-key column = a literal      ->  0   (surgical)
-        (or IN a short list of literals, and no OR / NOT anywhere)
-    INSERTs always get 0 (no WHERE applies). A table without a primary key
-    can't be targeted surgically, so its best is 10.
-    """
     if operation == "INSERT":
         return 0
 
@@ -499,32 +373,19 @@ def _row_count_factor(affected: int) -> int:
     return 15
 
 
-# ===========================================================================
-# Stage 4 — Transactional preview
-# ===========================================================================
+# return (columns, rows, affected_count)
 def _run_preview(
     sql: str, parsed, operation: str, target_table: str,
 ) -> tuple[list[str], list[list[Any]], int]:
-    """
-    Return (columns, rows, affected_count).
+    engine = get_connection_manager().read_engine
 
-    For UPDATE / DELETE: issue a SELECT with the SAME WHERE clause.
-    For INSERT: no preview rows — just affected = 1 for a single VALUES tuple.
-    """
-    engine = get_connection_manager().read_engine     # read-only for the preview
-
-    # A WITH clause on the write must also prefix the preview queries, since
-    # the WHERE / source SELECT may reference its CTEs
     with_clause = parsed.args.get("with_") or parsed.args.get("with")
     cte_prefix = f"{with_clause.sql(dialect='postgres')} " if with_clause else ""
 
     if operation == "INSERT":
-        # INSERT ... VALUES — rowcount = len(VALUES tuples)
-        # INSERT ... SELECT — we can run the SELECT to count
         values_count = _count_insert_values(parsed)
         if values_count is not None:
             return ([], [], values_count)
-        # INSERT ... SELECT path
         source = parsed.args.get("expression")
         if source is None:
             return ([], [], 0)
@@ -536,7 +397,6 @@ def _run_preview(
         except Exception:
             return ([], [], 0)
 
-    # UPDATE / DELETE preview SELECT
     where = parsed.find(exp.Where)
     where_sql = f"WHERE {where.this.sql(dialect='postgres')}" if where else ""
     table_info = get_schema_service().get_schema().tables.get(target_table)
@@ -556,23 +416,19 @@ def _run_preview(
             raw = result.fetchall()
             rows = [[_serialize(v) for v in r] for r in raw]
     except SQLAlchemyError:
-        # Preview failures should not abort assessment — surface rows=0
         pass
 
     return cols, rows, affected
 
 
+# for an INSERT ... VALUES, return the number of value tuples
 def _count_insert_values(parsed) -> int | None:
-    """For an INSERT ... VALUES, return the number of value tuples. Else None."""
     values = parsed.args.get("expression")
     if not isinstance(values, exp.Values):
         return None
     return len(values.expressions)
 
 
-# ===========================================================================
-# Module-level singleton
-# ===========================================================================
 _pipeline: SafetyPipeline | None = None
 
 

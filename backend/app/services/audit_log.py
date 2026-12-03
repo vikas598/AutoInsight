@@ -1,33 +1,4 @@
-"""
-AutoInsight — Audit Logger
-===========================
-Append-only JSONL log of every write attempt the Safety Pipeline sees.
-
-Each line is a self-contained JSON object with everything you need to
-reconstruct what happened:
-
-    - timestamp         ISO-8601 UTC
-    - connection_id     which database the write was for (entries written
-                        before this field existed belong to the dealership)
-    - session_id        LangGraph thread id
-    - requested_by      email of the user whose request proposed the change
-                        (absent on entries from before accounts existed)
-    - user_query        the raw NL question
-    - sql               the generated SQL
-    - operation         INSERT / UPDATE / DELETE
-    - target_table      which table was being written to
-    - risk_score        0-100 from the risk engine
-    - risk_factors      {op, table_sensitivity, where_specificity, est_rows}
-    - affected_rows     from the transactional preview
-    - decision          auto_approved / approved / rejected / blocked / error
-    - executed          true if a COMMIT was issued
-    - approved_by       email of the admin who decided, or None for auto-approvals
-    - error             string, or None
-
-The file is opened append-only. Reads use a separate iterator helper.
-
-Default log path: ./logs/audit.jsonl   (override via AUDIT_LOG_PATH in .env)
-"""
+# audit logger
 
 from __future__ import annotations
 
@@ -43,13 +14,14 @@ from app.services.app_store import DEFAULT_CONNECTION_ID
 DEFAULT_LOG_PATH = Path(os.environ.get("AUDIT_LOG_PATH", "logs/audit.jsonl"))
 
 
+# append-only JSONL writer for write-path decisions
 class AuditLogger:
-    """Append-only JSONL writer for write-path decisions."""
 
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else DEFAULT_LOG_PATH
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
+    # write one audit record and return it (for inclusion in state)
     def log(
         self,
         *,
@@ -68,7 +40,6 @@ class AuditLogger:
         connection_id: str | None = None,
         requested_by: str | None = None,
     ) -> dict[str, Any]:
-        """Write one audit record and return it (for inclusion in state)."""
         from app.auth import current_user, session_owner
         from app.connections import current_connection_id
 
@@ -96,10 +67,10 @@ class AuditLogger:
             f.write(json.dumps(entry, default=str) + "\n")
         return entry
 
+    # return the last `n` entries (newest first), optionally for one database / requester
     def tail(
         self, n: int = 20, connection_id: str | None = None, requested_by: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Return the last `n` entries (newest first), optionally for one database / requester."""
         if not self.path.exists():
             return []
         with self.path.open("r", encoding="utf-8") as f:
@@ -120,8 +91,8 @@ class AuditLogger:
                 break
         return out
 
+    # yield every entry (oldest first)
     def iterate(self) -> Iterator[dict[str, Any]]:
-        """Yield every entry (oldest first). Useful for reports."""
         if not self.path.exists():
             return
         with self.path.open("r", encoding="utf-8") as f:
@@ -134,7 +105,6 @@ class AuditLogger:
                 yield entry
 
 
-# Module-level singleton
 _audit_logger: AuditLogger | None = None
 
 

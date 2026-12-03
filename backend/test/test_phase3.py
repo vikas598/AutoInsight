@@ -1,21 +1,4 @@
-"""
-AutoInsight — offline checks for the domain-agnostic pieces (Phase 3)
-======================================================================
-No database or LLM needed: every check runs on hand-built Schema objects.
-
-  * select_tables picks the relevant tables (and their join partners) when a
-    database has more tables than fit in a prompt
-  * validate_references understands schema-qualified tables, aliases, CTEs
-    and rejects aliases that are defined nowhere
-  * risk scoring: "surgical" means the WHERE pins the table's real primary
-    key (composite keys, IN lists, OR / NOT), and sensitivity is derived from
-    the schema when no profile rates the table
-  * generated profiles: placeholder questions and rules naming unknown
-    columns are filtered out
-
-Run from backend/:
-    PYTHONPATH=. python test/test_phase3.py
-"""
+# offline checks for the domain-agnostic pieces (phase 3)
 import sys
 from datetime import datetime
 
@@ -50,9 +33,6 @@ def table(name, cols, pk=("id",), fks=(), rows=100, schema="public"):
     )
 
 
-# ---------------------------------------------------------------------------
-# A 40-table schema: 4 meaningful tables + 36 fillers
-# ---------------------------------------------------------------------------
 tables = {
     "customer": table("customer", ["id", "first_name", "email", "country"], rows=59),
     "invoice": table("invoice", ["id", "customer_id", "invoice_date", "total"], fks=[("customer_id", "customer")], rows=412),
@@ -78,29 +58,23 @@ check("prompt lists the remaining tables by name only", "Other tables" in text a
       and "## `filler_00`" not in text)
 check("schema-qualified table shown as hr.employee", "`hr.employee`" in text)
 
-# ---------------------------------------------------------------------------
-# validate_references with a hand-built cache
-# ---------------------------------------------------------------------------
 svc = SchemaService(use_llm=False)
 svc._cache = big
 svc._cache_text = format_schema_for_prompt(big)
 cases = [
     ("SELECT c.country, SUM(i.total) FROM invoice i JOIN customer c ON c.id = i.customer_id GROUP BY c.country", True),
     ("SELECT e.last_name FROM hr.employee e", True),
-    ("SELECT last_name FROM employee", False),                       # not in public
-    ("SELECT bad.total FROM invoice i", False),                      # undefined alias
-    ("SELECT i.nope FROM invoice i", False),                         # unknown column
+    ("SELECT last_name FROM employee", False),
+    ("SELECT bad.total FROM invoice i", False),
+    ("SELECT i.nope FROM invoice i", False),
     ("WITH t AS (SELECT customer_id, total FROM invoice) SELECT t.total FROM t", True),
-    ("SELECT s.n FROM (SELECT COUNT(*) AS n FROM track) s", True),   # subquery alias
-    ("SELECT invoice.total FROM invoice", True),                     # qualified by table name
+    ("SELECT s.n FROM (SELECT COUNT(*) AS n FROM track) s", True),
+    ("SELECT invoice.total FROM invoice", True),
 ]
 for sql, want in cases:
     ok, errs = svc.validate_references(sql)
     check(f"validate: {sql[:60]}", ok == want, f"-> valid={ok} {errs}")
 
-# ---------------------------------------------------------------------------
-# Risk scoring
-# ---------------------------------------------------------------------------
 def spec(sql, pk):
     return _where_specificity(sqlglot.parse_one(sql, read="postgres"), "DELETE", pk)
 
@@ -121,9 +95,6 @@ check("derived sensitivity: personal data counts", _derived_sensitivity(big, "cu
       f"-> customer={_derived_sensitivity(big, 'customer')}")
 check("derived sensitivity capped at 25", all(_derived_sensitivity(big, t) <= 25 for t in big.tables))
 
-# ---------------------------------------------------------------------------
-# Generated-profile filters
-# ---------------------------------------------------------------------------
 check("placeholder question dropped", bool(_PLACEHOLDER.search("What were sales for a given customer?")))
 check("concrete question kept", not _PLACEHOLDER.search("Which 5 countries spent the most in 2024?"))
 check("rule naming a real column kept", _names_known("Revenue is SUM(invoice.total) per invoice_date", big))

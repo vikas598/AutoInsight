@@ -1,30 +1,4 @@
-"""
-AutoInsight — Accounts, sessions and roles
-==========================================
-Users sign up with name, email and password; the first account ever created
-becomes the admin, everyone after that an analyst.
-
-  * admin    — everything an analyst can do, plus: approve proposed data
-               changes (on any database), see every user's proposals and the
-               full audit log, manage users' roles
-  * analyst  — ask questions, run analyses, propose data changes (which wait
-               for an admin), withdraw their own proposals, add their own
-               databases by URI
-
-Storage (the SQLite app store): `users` and `auth_sessions`.
-  * Passwords: scrypt (Python standard library) with a per-user random salt;
-    compared in constant time. The password itself is never stored or logged.
-  * Sessions: a random 256-bit token sent to the browser in an HttpOnly,
-    SameSite=Lax cookie; only its SHA-256 is stored, so a leaked app.db can't
-    be used to log in. Sessions last SESSION_DAYS and end on logout.
-  * Brute force: after MAX_FAILURES wrong passwords for an email, or
-    MAX_CLIENT_FAILURES from one address, within FAILURE_WINDOW_S, further
-    attempts are refused for a while.
-
-The logged-in user of the current request is available anywhere below the
-API layer through `current_user()` (a context variable), e.g. for the audit
-log and for tagging chat sessions with their owner.
-"""
+# accounts, sessions and roles
 
 from __future__ import annotations
 
@@ -45,19 +19,18 @@ from app.services.app_store import _connect
 
 SESSION_COOKIE = "autoinsight_session"
 SESSION_DAYS = 7
-MAX_FAILURES = 8                 # per email
-MAX_CLIENT_FAILURES = 30         # per client address (shared networks)
+MAX_FAILURES = 8
+MAX_CLIENT_FAILURES = 30
 FAILURE_WINDOW_S = 15 * 60
 MIN_PASSWORD = 8
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "").lower() in ("1", "true", "yes")
 
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
-# scrypt cost: ~16 MB, a few tens of ms per hash
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
 
 
+# the message is safe to show the user
 class AuthError(Exception):
-    """The message is safe to show the user."""
 
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -69,7 +42,7 @@ class User:
     id: int
     email: str
     name: str
-    role: str                          # "admin" | "analyst"
+    role: str
     created_at: str
 
     @property
@@ -83,8 +56,8 @@ class User:
 _current: ContextVar[User | None] = ContextVar("autoinsight_user", default=None)
 
 
+# the logged-in user of the current request (None in scripts and tests)
 def current_user() -> User | None:
-    """The logged-in user of the current request (None in scripts and tests)."""
     return _current.get()
 
 
@@ -97,14 +70,11 @@ def as_user(user: User | None) -> Iterator[None]:
         _current.reset(token)
 
 
-# The person whose chat session is running. Usually the logged-in user, but
-# when an admin approves someone else's proposal the graph resumes the
-# analyst's session: the admin is the current user, the analyst its owner.
 _session_owner: ContextVar[str | None] = ContextVar("autoinsight_session_owner", default=None)
 
 
+# email of the owner of the chat session being run, if any
 def session_owner() -> str | None:
-    """Email of the owner of the chat session being run, if any."""
     return _session_owner.get()
 
 
@@ -117,9 +87,6 @@ def as_session_owner(email: str | None) -> Iterator[None]:
         _session_owner.reset(token)
 
 
-# ---------------------------------------------------------------------------
-# Password hashing
-# ---------------------------------------------------------------------------
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, **_SCRYPT)
@@ -138,8 +105,6 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-# A real hash to verify against when the email is unknown, so a login attempt
-# takes the same time whether or not the account exists
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(12))
 
 
@@ -151,9 +116,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# ---------------------------------------------------------------------------
-# Store
-# ---------------------------------------------------------------------------
 class AuthStore:
     def __init__(self) -> None:
         self._conn = _connect()
@@ -180,7 +142,6 @@ class AuthStore:
                 )
             """)
 
-    # ---- helpers -----------------------------------------------------------
     @staticmethod
     def _user(row) -> User:
         return User(id=row[0], email=row[1], name=row[2], role=row[3], created_at=row[4])
@@ -199,7 +160,6 @@ class AuthStore:
         for key in keys:
             self._failures.setdefault(key, []).append(time.monotonic())
 
-    # ---- accounts ----------------------------------------------------------
     def sign_up(self, name: str, email: str, password: str) -> User:
         name = re.sub(r"\s+", " ", name or "").strip()
         email = (email or "").strip().lower()
@@ -269,11 +229,9 @@ class AuthStore:
                 admins = self._conn.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0]
                 if admins <= 1:
                     raise AuthError("There must always be at least one admin.", 409)
-            # Open sessions pick up the new role on their next request (read per request)
             self._conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
             return self.get(user_id)                  # type: ignore[return-value]
 
-    # ---- sessions ----------------------------------------------------------
     def create_session(self, user: User) -> str:
         token = secrets.token_urlsafe(32)
         now = _now()
@@ -282,7 +240,6 @@ class AuthStore:
                 "INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
                 (_token_hash(token), user.id, now.isoformat(), (now + timedelta(days=SESSION_DAYS)).isoformat()),
             )
-            # Housekeeping: drop expired sessions
             self._conn.execute("DELETE FROM auth_sessions WHERE expires_at < ?", (now.isoformat(),))
         return token
 
