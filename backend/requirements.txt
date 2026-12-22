@@ -32,6 +32,8 @@ langchain-openai>=0.2.0
 scikit-learn>=1.5.0
 pandas>=2.2.0
 numpy>=1.26.0
+statsmodels>=0.14.0
+matplotlib>=3.8.0
 
 # ---- Reports (Step 8) ----
 reportlab>=4.2.0

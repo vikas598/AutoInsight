@@ -81,7 +81,7 @@ def load_config(superuser: str) -> dict:
 
 def connect(cfg: dict, dbname: str, *, user: str | None = None, password: str | None = None):
     conn = psycopg2.connect(host=cfg["host"], port=cfg["port"], dbname=dbname,
-                            user=user or cfg["superuser"], password=password or cfg["password"])
+                            user=user or cfg["superuser"], password=password or cfg["password"], sslmode="require")
     conn.autocommit = True        # schema/seed files manage their own BEGIN/COMMIT
     return conn
 
