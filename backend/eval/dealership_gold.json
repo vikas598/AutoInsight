@@ -1,0 +1,155 @@
+{
+  "_comment": "Gold questions for the car-dealership database (connection id 'dealership'). 'gold_sql' is hand-written and is the reference answer. 'ordered' means row order matters (top-N / 'highest first' questions). Data covers 2022-01-01..2024-12-31, so no relative dates are used. 'alt_gold_sql' lists other equally valid reference answers (e.g. a period given as a date instead of a number); a question is correct if the agent matches any reference.",
+  "database": "dealership",
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "simple",
+      "ordered": false,
+      "question": "How many customers do we have in total?",
+      "gold_sql": "SELECT COUNT(*) FROM customers"
+    },
+    {
+      "id": "Q02",
+      "category": "simple",
+      "ordered": false,
+      "question": "How many vehicles do we have of each fuel type?",
+      "gold_sql": "SELECT fuel_type, COUNT(*) FROM vehicles GROUP BY fuel_type"
+    },
+    {
+      "id": "Q03",
+      "category": "simple",
+      "ordered": false,
+      "question": "What is the total revenue from sales in 2023?",
+      "gold_sql": "SELECT SUM(sale_price) FROM sales WHERE sale_date >= '2023-01-01' AND sale_date < '2024-01-01'"
+    },
+    {
+      "id": "Q04",
+      "category": "simple",
+      "ordered": false,
+      "question": "How many active salespersons work in the used_cars department?",
+      "gold_sql": "SELECT COUNT(*) FROM salespersons WHERE department = 'used_cars' AND is_active = TRUE"
+    },
+    {
+      "id": "Q05",
+      "category": "simple",
+      "ordered": false,
+      "question": "What is the average sale price across all sales?",
+      "gold_sql": "SELECT AVG(sale_price) FROM sales"
+    },
+    {
+      "id": "Q06",
+      "category": "join",
+      "ordered": true,
+      "question": "Which 5 vehicle makes generated the most sales revenue? Show the make and revenue, highest first.",
+      "gold_sql": "SELECT v.make, SUM(s.sale_price) AS revenue FROM sales s JOIN vehicles v ON v.id = s.vehicle_id GROUP BY v.make ORDER BY revenue DESC LIMIT 5"
+    },
+    {
+      "id": "Q07",
+      "category": "join",
+      "ordered": true,
+      "question": "Which 3 customer cities have the highest total sales revenue? Show city and revenue.",
+      "gold_sql": "SELECT c.city, SUM(s.sale_price) AS revenue FROM sales s JOIN customers c ON c.id = s.customer_id GROUP BY c.city ORDER BY revenue DESC LIMIT 3"
+    },
+    {
+      "id": "Q08",
+      "category": "join",
+      "ordered": true,
+      "question": "Who are the top 5 salespersons by total sales revenue? Show their name and revenue.",
+      "gold_sql": "SELECT sp.name, SUM(s.sale_price) AS revenue FROM sales s JOIN salespersons sp ON sp.id = s.salesperson_id GROUP BY sp.id, sp.name ORDER BY revenue DESC LIMIT 5"
+    },
+    {
+      "id": "Q09",
+      "category": "join",
+      "ordered": false,
+      "question": "What is the total profit across all sales, where profit is the sale price minus the vehicle's cost price?",
+      "gold_sql": "SELECT SUM(s.sale_price - v.cost_price) FROM sales s JOIN vehicles v ON v.id = s.vehicle_id"
+    },
+    {
+      "id": "Q10",
+      "category": "join",
+      "ordered": false,
+      "question": "How many Hyundai vehicles were sold with finance as the payment method?",
+      "gold_sql": "SELECT COUNT(*) FROM sales s JOIN vehicles v ON v.id = s.vehicle_id WHERE v.make = 'Hyundai' AND s.payment_method = 'finance'"
+    },
+    {
+      "id": "Q11",
+      "category": "join",
+      "ordered": true,
+      "question": "What is the average cost of completed services for each service type, highest first?",
+      "gold_sql": "SELECT service_type, AVG(cost) AS avg_cost FROM services WHERE status = 'completed' GROUP BY service_type ORDER BY avg_cost DESC"
+    },
+    {
+      "id": "Q12",
+      "category": "time",
+      "ordered": false,
+      "question": "How many sales were made in each quarter of 2024?",
+      "gold_sql": "SELECT EXTRACT(QUARTER FROM sale_date) AS quarter, COUNT(*) FROM sales WHERE sale_date >= '2024-01-01' AND sale_date < '2025-01-01' GROUP BY 1",
+      "alt_gold_sql": [
+        "SELECT DATE_TRUNC('quarter', sale_date) AS quarter, COUNT(*) FROM sales WHERE sale_date >= '2024-01-01' AND sale_date < '2025-01-01' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q13",
+      "category": "time",
+      "ordered": false,
+      "question": "What was the total revenue in March 2024?",
+      "gold_sql": "SELECT SUM(sale_price) FROM sales WHERE sale_date >= '2024-03-01' AND sale_date < '2024-04-01'"
+    },
+    {
+      "id": "Q14",
+      "category": "time",
+      "ordered": false,
+      "question": "Show the monthly sales revenue for 2023.",
+      "gold_sql": "SELECT EXTRACT(MONTH FROM sale_date) AS month, SUM(sale_price) FROM sales WHERE sale_date >= '2023-01-01' AND sale_date < '2024-01-01' GROUP BY 1",
+      "alt_gold_sql": [
+        "SELECT DATE_TRUNC('month', sale_date) AS month, SUM(sale_price) FROM sales WHERE sale_date >= '2023-01-01' AND sale_date < '2024-01-01' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q15",
+      "category": "time",
+      "ordered": false,
+      "question": "Which month of 2024 had the highest number of sales, and how many were there?",
+      "gold_sql": "SELECT EXTRACT(MONTH FROM sale_date) AS month, COUNT(*) AS n FROM sales WHERE sale_date >= '2024-01-01' AND sale_date < '2025-01-01' GROUP BY 1 ORDER BY n DESC LIMIT 1",
+      "alt_gold_sql": [
+        "SELECT DATE_TRUNC('month', sale_date) AS month, COUNT(*) AS n FROM sales WHERE sale_date >= '2024-01-01' AND sale_date < '2025-01-01' GROUP BY 1 ORDER BY n DESC LIMIT 1"
+      ]
+    },
+    {
+      "id": "Q16",
+      "category": "analytics",
+      "ordered": true,
+      "question": "List the top 10 customers by total amount spent, with their name and total.",
+      "gold_sql": "SELECT c.name, SUM(s.sale_price) AS total FROM sales s JOIN customers c ON c.id = s.customer_id GROUP BY c.id, c.name ORDER BY total DESC LIMIT 10"
+    },
+    {
+      "id": "Q17",
+      "category": "analytics",
+      "ordered": false,
+      "question": "What is the lead conversion rate, as a percentage, for each lead source?",
+      "gold_sql": "SELECT source, 100.0 * COUNT(*) FILTER (WHERE status = 'converted') / COUNT(*) FROM leads GROUP BY source"
+    },
+    {
+      "id": "Q18",
+      "category": "analytics",
+      "ordered": false,
+      "question": "Which payment method is used most often for sales, and how many sales use it?",
+      "gold_sql": "SELECT payment_method, COUNT(*) AS n FROM sales GROUP BY payment_method ORDER BY n DESC LIMIT 1"
+    },
+    {
+      "id": "Q19",
+      "category": "analytics",
+      "ordered": false,
+      "question": "How many customers have bought more than one vehicle?",
+      "gold_sql": "SELECT COUNT(*) FROM (SELECT customer_id FROM sales GROUP BY customer_id HAVING COUNT(*) > 1) t"
+    },
+    {
+      "id": "Q20",
+      "category": "analytics",
+      "ordered": true,
+      "question": "Among salespersons with at least 20 leads assigned, which 3 have the highest lead conversion rate (converted leads divided by all their leads)? Show name and rate.",
+      "gold_sql": "SELECT sp.name, 1.0 * COUNT(*) FILTER (WHERE l.status = 'converted') / COUNT(*) AS rate FROM leads l JOIN salespersons sp ON sp.id = l.salesperson_id GROUP BY sp.id, sp.name HAVING COUNT(*) >= 20 ORDER BY rate DESC LIMIT 3"
+    }
+  ]
+}
