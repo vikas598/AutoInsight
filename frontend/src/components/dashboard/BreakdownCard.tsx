@@ -24,7 +24,7 @@ export function BreakdownCard({ breakdown, periodLabel, noun }: Props) {
   const max = Math.max(1e-9, ...breakdown.rows.map((r) => Number(r[lead.id]) || 0));
 
   return (
-    <section className="card p-5" aria-labelledby={`bd-${breakdown.id}`}>
+    <section className="card h-full p-5" aria-labelledby={`bd-${breakdown.id}`}>
       <header>
         <h2 id={`bd-${breakdown.id}`} className="text-base font-semibold text-ink">{breakdown.title}</h2>
         <p className="text-xs text-ink-muted">Ranked by {lead.label.toLowerCase()} · {periodLabel}</p>
@@ -35,6 +35,24 @@ export function BreakdownCard({ breakdown, periodLabel, noun }: Props) {
           No {noun} were recorded in this period.
         </p>
       ) : (
+        <>
+        {/* A picture of the table below it: each row's share of the leader */}
+        <div className="mt-4 flex gap-2" aria-hidden>
+          {breakdown.rows.slice(0, 6).map((r, i) => {
+            const share = ((Number(r[lead.id]) || 0) / max) * 100;
+            return (
+              <div key={`${r.label}-${i}`} className="min-w-0 flex-1" title={`${labelText(r.label)}: ${formatMeasure(r[lead.id], lead.unit)}`}>
+                <div className="hatch relative h-36 overflow-hidden rounded-2xl bg-surface-sunken">
+                  <div className={`absolute inset-x-0 bottom-0 origin-bottom animate-grow-y rounded-2xl ${i === 0 ? "bg-primary" : i === 1 ? "bg-graphite" : "bg-[#a9c1f7]"}`}
+                       style={{ height: `${Math.max(share, 4)}%`, animationDelay: `${150 + i * 70}ms` }} />
+                </div>
+                <p className="mt-1.5 text-center text-xs tabular-nums text-ink-muted">
+                  <span className="font-semibold text-ink">{i + 1}</span> · {Math.round(share)}%
+                </p>
+              </div>
+            );
+          })}
+        </div>
         <table className="mt-4 w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-ink-muted">
@@ -52,10 +70,6 @@ export function BreakdownCard({ breakdown, periodLabel, noun }: Props) {
                 <td className="py-2.5 align-top text-xs tabular-nums text-ink-muted">{i + 1}</td>
                 <td className="py-2.5 pr-3">
                   <span className="font-medium text-ink">{labelText(r.label)}</span>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-surface-sunken" aria-hidden>
-                    <div className="h-full origin-left animate-grow-x rounded-full bg-primary/80 transition-[width] duration-700 ease-out"
-                         style={{ width: `${((Number(r[lead.id]) || 0) / max) * 100}%`, animationDelay: `${200 + i * 70}ms` }} />
-                  </div>
                 </td>
                 <td className="whitespace-nowrap py-2.5 pl-2 text-right align-top font-semibold tabular-nums text-ink">
                   {isNumeric(r[lead.id]) ? formatMeasure(r[lead.id], lead.unit) : "—"}
@@ -69,6 +83,7 @@ export function BreakdownCard({ breakdown, periodLabel, noun }: Props) {
             ))}
           </tbody>
         </table>
+        </>
       )}
     </section>
   );

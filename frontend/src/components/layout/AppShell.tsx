@@ -1,4 +1,4 @@
-// AppShell — sidebar + topbar + content frame. Owns the mobile drawer state
+// AppShell — top navigation + content frame. Owns the mobile drawer state
 // and the topbar slot that the active page can portal its controls into.
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -68,15 +68,10 @@ export function AppShell({ route, onNavigate, onHome, dbId, db, databases, onSwi
   };
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-canvas">
-      {/* Desktop sidebar */}
-      <aside className="hidden shrink-0 lg:block">
-        <Sidebar {...sidebarProps} onHome={onHome} />
-      </aside>
-
+    <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
       {/* Mobile drawer */}
       {navOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 animate-fade-in bg-navy-950/50" onClick={() => setNavOpen(false)} aria-hidden />
           <div ref={drawerRef} className="relative h-full w-sidebar max-w-[85vw] animate-slide-in-left shadow-overlay">
             <Sidebar
@@ -91,6 +86,14 @@ export function AppShell({ route, onNavigate, onHome, dbId, db, databases, onSwi
       {/* Content column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
+          active={route}
+          onNavigate={navigate}
+          onHome={onHome}
+          dbId={dbId}
+          databases={databases}
+          user={user}
+          onLogOut={onLogOut}
+          backendStatus={backendStatus}
           title={label}
           description={route === "actions" || route === "users" ? description : db ? `${description} · ${db.name}` : description}
           slotRef={setSlot}

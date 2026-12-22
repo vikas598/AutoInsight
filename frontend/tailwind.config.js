@@ -11,8 +11,11 @@ export default {
     extend: {
       fontFamily: {
         // Loaded from Google Fonts in index.html; system fonts if that fails
-        sans: ["Inter", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
-        display: ["Archivo", "Inter", "system-ui", "sans-serif"],
+        sans: ["Instrument Sans", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        display: ["Oxanium", "system-ui", "sans-serif"],
+        // Homepage hero and header
+        hero: ["Oxanium", "system-ui", "sans-serif"],
+        herotext: ["Instrument Sans", "system-ui", "sans-serif"],
         mono: ["IBM Plex Mono", "JetBrains Mono", "Consolas", "monospace"],
       },
       fontSize: {
@@ -28,6 +31,8 @@ export default {
           100: token("navy-100"),
         },
         canvas: token("canvas"),
+        paper: token("paper"),
+        graphite: token("graphite"),
         surface: {
           DEFAULT: token("surface"),
           raised: token("surface-raised"),

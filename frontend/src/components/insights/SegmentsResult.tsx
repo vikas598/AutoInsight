@@ -25,7 +25,7 @@ function BarTooltip({ active, payload, label, title, format }: {
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-control border border-line bg-white px-3 py-2 shadow-lg">
+    <div className="rounded-2xl border border-line bg-white px-3.5 py-2.5 shadow-overlay">
       <div className="text-xs font-semibold text-ink">{label}</div>
       <div className="mt-0.5 whitespace-nowrap text-xs text-ink-secondary">
         {title}: <span className="font-semibold text-primary">{format(Number(payload[0].value))}</span>
@@ -45,22 +45,22 @@ function SegmentBars({ title, sub, data, format }: {
       <div style={{ height: data.length * 36 + 8 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} layout="vertical" margin={{ top: 0, right: 80, left: 0, bottom: 0 }} barCategoryGap={8}>
-            <CartesianGrid horizontal={false} stroke="#e9eef5" />
+            <CartesianGrid horizontal={false} stroke="rgb(39 38 37 / 0.09)" />
             <XAxis type="number" hide domain={[0, max || 1]} />
             <YAxis type="category" dataKey="name" width={76} tickLine={false} axisLine={false}
-                   tick={{ fontSize: 13, fill: "#475569" }} />
+                   tick={{ fontSize: 13, fill: "#5e5d58" }} />
             <Tooltip
               content={<BarTooltip title={title} format={format} />}
-              cursor={{ fill: "rgba(37, 99, 235, 0.06)" }}
+              cursor={{ fill: "rgb(37 99 235 / 0.07)" }}
               wrapperStyle={{ zIndex: 50, outline: "none" }}
               allowEscapeViewBox={{ x: false, y: false }}
             />
-            <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={20} fill="#2563eb">
+            <Bar dataKey="value" radius={8} maxBarSize={20} fill="#2563eb">
               <LabelList
                 dataKey="value"
                 content={(p) => (
                   <text x={Number(p.x ?? 0) + Number(p.width ?? 0) + 8} y={Number(p.y ?? 0) + Number(p.height ?? 0) / 2} dy={4.5}
-                        fontSize={13} fontWeight={500} fill="#0f172a">
+                        fontSize={13} fontWeight={500} fill="#272625">
                     {format(Number(p.value))}
                   </text>
                 )}
@@ -150,15 +150,15 @@ export function SegmentsResult({ response, summary, onAsk }: Props) {
             <div className="h-56 max-w-xl">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={scores} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="#e9eef5" />
-                  <XAxis dataKey="k" tick={{ fontSize: 13, fill: "#64748b" }} tickLine={false} axisLine={{ stroke: "#e9eef5" }}
-                         label={{ value: "Number of segments", position: "insideBottom", offset: -2, fontSize: 13, fill: "#64748b" }} height={36} />
-                  <YAxis tick={{ fontSize: 13, fill: "#64748b" }} tickLine={false} axisLine={false} width={44}
+                  <CartesianGrid vertical={false} stroke="rgb(39 38 37 / 0.09)" />
+                  <XAxis dataKey="k" tick={{ fontSize: 13, fill: "#5e5d58" }} tickLine={false} axisLine={{ stroke: "rgb(39 38 37 / 0.09)" }}
+                         label={{ value: "Number of segments", position: "insideBottom", offset: -2, fontSize: 13, fill: "#5e5d58" }} height={36} />
+                  <YAxis tick={{ fontSize: 13, fill: "#5e5d58" }} tickLine={false} axisLine={false} width={44}
                          domain={[0, "auto"]} tickFormatter={(v) => Number(v).toFixed(2)} />
                   <Tooltip formatter={(v) => [Number(v).toFixed(3), "Separation score"]} labelFormatter={(k) => `${k} segments`}
-                           cursor={{ fill: "rgba(37, 99, 235, 0.06)" }} />
-                  <Bar dataKey="score" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                    {scores.map((s) => <Cell key={s.k} fill={s.k === summary.k ? "#2563eb" : "#cbd5e1"} />)}
+                           cursor={{ fill: "rgb(37 99 235 / 0.07)" }} />
+                  <Bar dataKey="score" radius={6} maxBarSize={28}>
+                    {scores.map((s) => <Cell key={s.k} fill={s.k === summary.k ? "#2563eb" : "#c9c6bd"} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>

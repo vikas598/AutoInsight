@@ -30,7 +30,7 @@ export function StatusCard({ status, periodLabel }: Props) {
   const highlighted = highlight ? rows.find((r) => r.status === highlight) : undefined;
 
   return (
-    <section className="card p-5" aria-labelledby="status-heading">
+    <section className="card h-full p-5" aria-labelledby="status-heading">
       <header>
         <h2 id="status-heading" className="text-base font-semibold text-ink">{title}</h2>
         <p className="text-xs text-ink-muted">
@@ -45,17 +45,23 @@ export function StatusCard({ status, periodLabel }: Props) {
         </p>
       ) : (
         <>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-semibold tabular-nums text-ink">{formatValue(total, "count")}</span>
-            <span className="text-sm text-ink-secondary">records</span>
-          </div>
-
-          <div className="mt-3 flex h-2.5 origin-left animate-grow-x overflow-hidden rounded-full bg-surface-sunken [animation-delay:200ms]" role="img"
-               aria-label={rows.map((s) => `${humanize(s.status)}: ${s.count}`).join(", ")}>
-            {rows.map((s, i) => s.count > 0 && (
-              <div key={s.status} className="transition-[width] duration-700 ease-out"
-                   style={{ width: `${(s.count / total) * 100}%`, background: colorOf(s.status, i) }} />
-            ))}
+          <div className="relative mx-auto mt-4 max-w-[18rem]">
+            <svg viewBox="0 0 200 112" className="w-full" role="img"
+                 aria-label={rows.map((s) => `${humanize(s.status)}: ${s.count}`).join(", ")}>
+              <path d="M 16 104 A 84 84 0 0 1 184 104" fill="none" stroke="rgb(39 38 37 / 0.08)" strokeWidth="22" strokeLinecap="round" />
+              {rows.map((s, i) => {
+                const size = (s.count / total) * 100;
+                const start = (rows.slice(0, i).reduce((sum, r) => sum + r.count, 0) / total) * 100;
+                return s.count > 0 && (
+                  <path key={s.status} d="M 16 104 A 84 84 0 0 1 184 104" fill="none" stroke={colorOf(s.status, i)} strokeWidth="22"
+                        pathLength={100} strokeDasharray={`${Math.max(size - 0.8, 0.6)} 200`} strokeDashoffset={-start} />
+                );
+              })}
+            </svg>
+            <p className="absolute inset-x-0 bottom-0 text-center leading-tight">
+              <span className="block font-display text-3xl font-medium tabular-nums text-ink">{formatValue(total, "count")}</span>
+              <span className="text-xs text-ink-muted">records</span>
+            </p>
           </div>
 
           <ul className="mt-4 divide-y divide-line/70">

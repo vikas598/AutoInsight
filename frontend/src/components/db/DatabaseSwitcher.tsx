@@ -51,7 +51,7 @@ export function DatabaseSwitcher({ current, currentId, connected, onSwitch, onMa
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={`Database: ${current?.name ?? currentId}. Switch database`}
-        className="focus-ring flex max-w-[8.5rem] items-center gap-2 rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-medium text-ink hover:bg-surface-sunken sm:max-w-[16rem]"
+        className="focus-ring flex h-12 max-w-[7.25rem] items-center gap-2 rounded-full border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-sunken sm:max-w-[16rem]"
       >
         <DbDot connection={current} className="h-2.5 w-2.5" />
         <span className="truncate">{current?.name ?? currentId}</span>

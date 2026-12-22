@@ -8,28 +8,32 @@
    Colours are RGB channels so Tailwind opacity modifiers work.
    ------------------------------------------------------------------------- */
 :root {
-  /* Navy — sidebar and dark chrome */
-  --color-navy-950: 11 18 38;      /* #0b1226 sidebar background */
-  --color-navy-900: 17 27 54;      /* #111b36 hover */
-  --color-navy-800: 28 41 77;      /* #1c294d active item */
-  --color-navy-700: 44 60 102;     /* #2c3c66 dividers */
-  --color-navy-300: 148 163 196;   /* #94a3c4 secondary text on navy */
-  --color-navy-100: 226 232 244;   /* #e2e8f4 primary text on navy */
+  /* Dark chrome (graphite) — menu drawer, code blocks, backdrops */
+  --color-navy-950: 39 38 37;
+  --color-navy-900: 52 50 49;
+  --color-navy-800: 66 64 62;
+  --color-navy-700: 90 88 85;
+  --color-navy-300: 181 178 171;
+  --color-navy-100: 232 230 225;
+
+  /* Homepage hero */
+  --color-paper: 230 228 223;      /* #e6e4df warm off-white */
+  --color-graphite: 39 38 37;      /* #272625 */
 
   /* Surfaces */
-  --color-canvas: 245 247 251;         /* #f5f7fb app background */
+  --color-canvas: 230 228 223;
   --color-surface: 255 255 255;        /* cards */
   --color-surface-raised: 255 255 255; /* menus, drawers — paired with shadow-raised */
-  --color-surface-sunken: 241 244 249; /* table headers, wells */
+  --color-surface-sunken: 240 238 233;
 
   /* Text */
-  --color-ink: 15 23 42;               /* #0f172a */
-  --color-ink-secondary: 71 85 105;    /* #475569 */
-  --color-ink-muted: 100 116 139;      /* #64748b — 4.7:1 on white */
+  --color-ink: 39 38 37;
+  --color-ink-secondary: 74 73 69;
+  --color-ink-muted: 94 93 88;
 
   /* Borders */
-  --color-line: 226 232 240;           /* #e2e8f0 */
-  --color-line-strong: 203 213 225;    /* #cbd5e1 */
+  --color-line: 216 213 206;
+  --color-line-strong: 190 187 180;
 
   /* Actions */
   --color-primary: 37 99 235;          /* #2563eb */
@@ -38,7 +42,7 @@
   --color-focus: 59 130 246;           /* #3b82f6 */
 
   /* Status */
-  --color-success: 5 150 105;          /* #059669 */
+  --color-success: 4 120 87;
   --color-success-soft: 236 253 245;
   --color-warning: 180 83 9;           /* #b45309 */
   --color-warning-soft: 255 251 235;
@@ -46,8 +50,8 @@
   --color-danger-soft: 254 242 242;
 
   /* Radius */
-  --radius-control: 0.5rem;   /* buttons, inputs */
-  --radius-card: 0.75rem;     /* cards, panels */
+  --radius-control: 0.75rem;   /* buttons, inputs */
+  --radius-card: 1.5rem;     /* cards, panels */
 
   /* Elevation — kept deliberately light */
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.05);
@@ -57,7 +61,7 @@
   /* Layout */
   --layout-sidebar-width: 248px;
   --layout-topbar-height: 64px;
-  --layout-content-max: 72rem;
+  --layout-content-max: 84rem;
 }
 
 @layer base {
@@ -69,7 +73,6 @@
 
   body {
     @apply bg-canvas font-sans text-sm text-ink antialiased;
-    font-feature-settings: "cv11", "ss01";
   }
 
   code, pre, kbd { @apply font-mono; }
@@ -82,6 +85,15 @@
   }
   .focus-ring-navy {
     @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950;
+  }
+
+  .focus-ring-paper {
+    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-hover focus-visible:ring-offset-2 focus-visible:ring-offset-paper;
+  }
+
+  /* The homepage hero's pointer: a blue dot */
+  .cursor-dot {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='10' fill='%232563eb' fill-opacity='.22'/%3E%3Ccircle cx='11' cy='11' r='6' fill='%232563eb'/%3E%3C/svg%3E") 11 11, auto;
   }
 
   .card {
@@ -97,6 +109,11 @@
   /* Horizontally scrollable rows (chips) without a visible scrollbar */
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
+
+  /* Diagonal stripes behind empty chart tracks */
+  .hatch {
+    background-image: repeating-linear-gradient(135deg, rgb(var(--color-graphite) / 0.11) 0 2px, transparent 2px 7px);
+  }
 
   /* Hover lift for clickable cards */
   .lift {
@@ -121,6 +138,8 @@
   /* A whole block revealed on scroll */
   .reveal { animation: fade-up 650ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
   .reveal-pending.reveal { animation: none; opacity: 0; }
+  /* Charts inside a hidden block wait to draw until it shows */
+  .reveal-pending * { animation-play-state: paused !important; }
 }
 
 /* Smooth scroll in the chat */

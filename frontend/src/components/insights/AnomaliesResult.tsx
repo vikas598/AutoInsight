@@ -21,7 +21,7 @@ const pct = (v: number) => `${(v * 100).toLocaleString("en-IN", { maximumFractio
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const TOP_N = 10;
-const BAR_COLORS = ["#cbd5e1", "#2563eb"];          // first bar muted, second primary
+const BAR_COLORS = ["#c9c6bd", "#2563eb"];          // first bar muted, second primary
 const WARN = "#d97706";
 
 /** Older results used sale_id; newer ones record_id. */
@@ -60,7 +60,7 @@ export function AnomaliesResult({ response, summary, onAsk }: Props) {
 
   const valueLabel = (id: string) => (p: { x?: unknown; y?: unknown; width?: unknown; height?: unknown; value?: unknown }) => (
     <text x={Number(p.x ?? 0) + Number(p.width ?? 0) + 8} y={Number(p.y ?? 0) + Number(p.height ?? 0) / 2} dy={4.5}
-          fontSize={12} fill="#0f172a">
+          fontSize={12} fill="#272625">
       {fmt(id, Number(p.value))}
     </text>
   );
@@ -69,7 +69,7 @@ export function AnomaliesResult({ response, summary, onAsk }: Props) {
     const r = active ? payload?.[0]?.payload : undefined;
     if (!r) return null;
     return (
-      <div className="rounded-control border border-line bg-white px-3 py-2 shadow-lg">
+      <div className="rounded-2xl border border-line bg-white px-3.5 py-2.5 shadow-overlay">
         <div className="text-xs font-semibold text-ink">{r.name}</div>
         <dl className="mt-1 space-y-0.5 whitespace-nowrap text-xs text-ink-secondary">
           {features.map((f) => (
@@ -108,16 +108,16 @@ export function AnomaliesResult({ response, summary, onAsk }: Props) {
           <div style={{ height: chartRows.length * (bars.length > 1 ? 56 : 40) + 8 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartRows} layout="vertical" margin={{ top: 0, right: 90, left: 0, bottom: 0 }} barCategoryGap={10} barGap={2}>
-                <CartesianGrid horizontal={false} stroke="#e9eef5" />
+                <CartesianGrid horizontal={false} stroke="rgb(39 38 37 / 0.09)" />
                 <XAxis type="number" hide domain={[0, "dataMax"]} />
-                <YAxis type="category" dataKey="name" width={104} tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: "#475569" }} />
-                <Tooltip content={<RecordTooltip />} cursor={{ fill: "rgba(37, 99, 235, 0.06)" }}
+                <YAxis type="category" dataKey="name" width={104} tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: "#5e5d58" }} />
+                <Tooltip content={<RecordTooltip />} cursor={{ fill: "rgb(37 99 235 / 0.07)" }}
                          wrapperStyle={{ zIndex: 50, outline: "none" }} />
                 {bars.map((b, i) => {
                   const last = i === bars.length - 1;
                   const color = BAR_COLORS[bars.length === 1 ? 1 : i];
                   return (
-                    <Bar key={b} dataKey={b} fill={color} radius={[0, 3, 3, 0]} maxBarSize={14}>
+                    <Bar key={b} dataKey={b} fill={color} radius={7} maxBarSize={14}>
                       {last && warn && chartRows.map((r) => <Cell key={String(idOf(r))} fill={isWarn(r) ? WARN : color} />)}
                       <LabelList dataKey={b} content={valueLabel(b)} />
                     </Bar>

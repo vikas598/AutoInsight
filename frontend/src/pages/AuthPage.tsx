@@ -54,14 +54,14 @@ export function AuthPage({ mode, auth, notice, onSwitch, onHome }: Props) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas">
-      <header className="flex h-16 items-center justify-between border-b border-line bg-surface px-4 sm:px-6">
+      <header className="flex h-16 items-center justify-between px-4 sm:px-6">
         <a
           href="#/"
           onClick={(e) => { e.preventDefault(); onHome(); }}
           className="focus-ring -m-1 flex items-center gap-2.5 rounded-control p-1"
           aria-label="AutoInsight home"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-control bg-primary">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary">
             <Gauge className="h-[18px] w-[18px] text-white" aria-hidden />
           </span>
           <span className="font-semibold tracking-tight text-ink">AutoInsight</span>
@@ -71,7 +71,7 @@ export function AuthPage({ mode, auth, notice, onSwitch, onHome }: Props) {
 
       <main className="flex flex-1 items-start justify-center px-4 py-10 sm:items-center">
         <div className="w-full max-w-sm animate-fade-up">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
+          <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
             {signup ? "Create your account" : "Log in to AutoInsight"}
           </h1>
           <p className="mt-1.5 text-sm text-ink-secondary">

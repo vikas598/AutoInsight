@@ -18,12 +18,12 @@ import {
 } from "recharts";
 import { formatCompact, formatMeasure, isNumeric, kindOfUnit, monthLabel } from "../../lib/format";
 import type { OverviewResponse } from "../../types";
+import { HatchPattern, TOOLTIP_CLASS, useSvgId } from "../charts/theme";
 
 type Trend = NonNullable<OverviewResponse["trend"]>;
 
-const PRIMARY = "#2563eb";
-const GRID = "#e9eef5";
-const AXIS = { fontSize: 13, fill: "#64748b" };
+const AXIS = { fontSize: 13, fill: "rgb(255 255 255 / 0.9)" };
+const GRID = "rgb(255 255 255 / 0.16)";
 
 interface Props {
   trend: Trend;
@@ -37,6 +37,7 @@ export function TrendChart({ trend, periodLabel, noun }: Props) {
   const series = trend.series.find((s) => s.id === active) ?? trend.series[0];
   const months = trend.months;
   const multiYear = months.length > 12;
+  const hatch = useSvgId("trend-hatch");
 
   const summary = useMemo(() => {
     if (!series) return null;
@@ -56,12 +57,12 @@ export function TrendChart({ trend, periodLabel, noun }: Props) {
     if (!on || !payload?.length) return null;
     const m = payload[0].payload as Trend["months"][number];
     return (
-      <div className="rounded-control border border-line bg-surface px-3 py-2 text-xs shadow-raised">
-        <div className="mb-1 font-semibold text-ink">{monthLabel(m.month)}</div>
+      <div className={TOOLTIP_CLASS}>
+        <div className="mb-1 font-semibold">{monthLabel(m.month)}</div>
         {trend.series.map((s) => (
           <div key={s.id} className="flex justify-between gap-6">
-            <span className="text-ink-secondary">{s.label}</span>
-            <span className="font-medium tabular-nums">{formatMeasure(m[s.id], s.unit)}</span>
+            <span className="text-paper/75">{s.label}</span>
+            <span className="font-semibold tabular-nums">{formatMeasure(m[s.id], s.unit)}</span>
           </div>
         ))}
       </div>
@@ -72,22 +73,22 @@ export function TrendChart({ trend, periodLabel, noun }: Props) {
   const yTick = (v: number) => formatCompact(v, kindOfUnit(series.unit));
 
   return (
-    <section className="card p-5" aria-labelledby="trend-heading">
+    <section className="flex h-full flex-col rounded-card bg-primary-hover p-5 text-white sm:p-6" aria-labelledby="trend-heading">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="trend-heading" className="text-base font-semibold text-ink">{trend.title}</h2>
-          <p className="text-xs text-ink-muted">Monthly totals · {periodLabel}</p>
+          <h2 id="trend-heading" className="text-base font-semibold">{trend.title}</h2>
+          <p className="text-xs text-white/85">Monthly totals · {periodLabel}</p>
         </div>
         {trend.series.length > 1 && (
-          <div role="group" aria-label="Trend measure" className="inline-flex rounded-control border border-line bg-surface-sunken p-0.5">
+          <div role="group" aria-label="Trend measure" className="inline-flex gap-1 rounded-full bg-white/10 p-1">
             {trend.series.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 aria-pressed={series.id === s.id}
                 onClick={() => setActive(s.id)}
-                className={`focus-ring rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
-                  series.id === s.id ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink"
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                  series.id === s.id ? "bg-white text-graphite" : "text-white hover:bg-white/15"
                 }`}
               >
                 {s.label}
@@ -98,42 +99,44 @@ export function TrendChart({ trend, periodLabel, noun }: Props) {
       </header>
 
       {empty ? (
-        <p className="mt-6 rounded-control border border-dashed border-line-strong px-4 py-10 text-center text-sm text-ink-muted">
+        <p className="mt-6 rounded-2xl border border-dashed border-white/40 px-4 py-10 text-center text-sm">
           No {noun} were recorded in this period.
         </p>
       ) : (
         <>
-          <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+          <dl className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-2">
             <div>
-              <dt className="text-xs text-ink-muted">Highest month</dt>
-              <dd className="font-semibold text-ink tabular-nums">
+              <dt className="text-xs text-white/85">Monthly average</dt>
+              <dd className="font-display text-4xl font-medium leading-none tracking-tight tabular-nums">{fmt(summary!.average)}</dd>
+            </div>
+            <div className="rounded-full bg-white px-3 py-1.5 text-xs text-graphite">
+              <dt className="inline">Highest </dt>
+              <dd className="inline font-semibold tabular-nums">
                 {monthLabel(summary!.peak.month)} · {fmt(summary!.peak[series.id])}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs text-ink-muted">Monthly average</dt>
-              <dd className="font-semibold text-ink tabular-nums">{fmt(summary!.average)}</dd>
-            </div>
           </dl>
 
-          <div className="mt-4 h-72">
+          <div className="mt-4 min-h-[18rem] flex-1">
             <ResponsiveContainer width="100%" height="100%">
               {area ? (
                 <AreaChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <defs><HatchPattern id={hatch} color="#ffffff" opacity={0.28} wash={0.07} /></defs>
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} tickFormatter={xTick} minTickGap={16} />
                   <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={yTick} />
-                  <Tooltip content={tooltip} />
-                  <Area type="monotone" dataKey={series.id} stroke={PRIMARY} strokeWidth={2} fill={PRIMARY} fillOpacity={0.08}
-                        dot={months.length <= 12 ? { r: 2.5, fill: PRIMARY } : false} activeDot={{ r: 4 }} />
+                  <Tooltip content={tooltip} cursor={{ stroke: "#ffffff", strokeOpacity: 0.5 }} />
+                  <Area type="monotone" dataKey={series.id} stroke="#ffffff" strokeWidth={2.5} fill={`url(#${hatch})`} fillOpacity={1}
+                        dot={months.length <= 12 ? { r: 3, fill: "#ffffff" } : false} activeDot={{ r: 6, strokeWidth: 3, stroke: "rgb(255 255 255 / 0.4)" }} />
                 </AreaChart>
               ) : (
                 <BarChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <defs><HatchPattern id={hatch} color="#ffffff" opacity={0.16} wash={0.05} /></defs>
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} tickFormatter={xTick} minTickGap={16} />
                   <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64} allowDecimals={false} tickFormatter={yTick} />
-                  <Tooltip content={tooltip} cursor={{ fill: "rgba(37, 99, 235, 0.06)" }} />
-                  <Bar dataKey={series.id} fill={PRIMARY} radius={[3, 3, 0, 0]} maxBarSize={28} />
+                  <Tooltip content={tooltip} cursor={false} />
+                  <Bar dataKey={series.id} fill="#ffffff" radius={8} maxBarSize={34} background={{ fill: `url(#${hatch})`, radius: 8 } as never} />
                 </BarChart>
               )}
             </ResponsiveContainer>

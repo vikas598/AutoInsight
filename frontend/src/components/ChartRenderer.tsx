@@ -12,7 +12,6 @@ import {
   ComposedChart,
   Legend,
   Line,
-  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Scatter,
@@ -25,16 +24,9 @@ import {
 } from "recharts";
 import { formatCompact, formatValue, humanize, isDimension, isNumeric, kindOf, type ValueKind } from "../lib/format";
 import type { ChartConfig } from "../types";
+import { CHART, HatchPattern, TOOLTIP_CLASS, useSvgId } from "./charts/theme";
 
-// Mirrors the design tokens in index.css (SVG attributes can't read CSS vars)
-const C = {
-  primary: "#2563eb",
-  navy: "#1c294d",
-  grid: "#e9eef5",
-  axis: "#64748b",
-  warning: "#d97706",
-  series: ["#2563eb", "#0f766e", "#d97706", "#7c3aed", "#db2777", "#475569", "#0891b2", "#65a30d"],
-};
+const C = { ...CHART, primary: CHART.blue, navy: CHART.graphite };
 
 const AXIS = { fontSize: 13, fill: C.axis };
 const MARGIN = { top: 8, right: 16, left: 4, bottom: 4 };
@@ -127,16 +119,16 @@ interface TipLine { label: string; value: string; color?: string; dashed?: boole
 
 function TooltipBox({ title, lines }: { title?: string; lines: TipLine[] }) {
   return (
-    <div className="rounded-control border border-line bg-surface px-3 py-2 text-xs shadow-raised">
-      {title && <div className="mb-1 font-semibold text-ink">{title}</div>}
+    <div className={TOOLTIP_CLASS}>
+      {title && <div className="mb-1 font-semibold">{title}</div>}
       <div className="space-y-0.5">
         {lines.map((l) => (
           <div key={l.label} className="flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+            <span className="inline-flex items-center gap-1.5 text-paper/75">
               {l.color && <span className="h-2 w-2 rounded-full" style={{ background: l.color }} aria-hidden />}
               {l.label}
             </span>
-            <span className="font-medium tabular-nums text-ink">{l.value}</span>
+            <span className="font-semibold tabular-nums">{l.value}</span>
           </div>
         ))}
       </div>
@@ -192,9 +184,12 @@ function SeriesTooltip({ active, payload, label, kinds, xKind }: TooltipProps<nu
 function LineView({ config }: { config: ChartConfig }) {
   const { kinds, leftKind, rightKind, axisOf } = useSeries(config);
   const xKind = kindOf(config.x_key, sampleOf(config.data, config.x_key));
+  const hatch = useSvgId("line-hatch");
+  const single = config.y_keys.length === 1;
   return (
     <ChartFrame>
-      <LineChart data={config.data} margin={MARGIN}>
+      <ComposedChart data={config.data} margin={MARGIN}>
+        <defs><HatchPattern id={hatch} color={C.primary} opacity={0.22} wash={0.05} /></defs>
         <CartesianGrid vertical={false} stroke={C.grid} />
         <XAxis dataKey={config.x_key} tick={AXIS} tickLine={false} axisLine={{ stroke: C.grid }}
                tickFormatter={(v) => formatCompact(v, xKind)} minTickGap={24} />
@@ -206,17 +201,24 @@ function LineView({ config }: { config: ChartConfig }) {
         )}
         <Tooltip content={<SeriesTooltip kinds={kinds} xKind={xKind} />} />
         {config.y_keys.length > 1 && <Legend iconType="plainline" wrapperStyle={{ fontSize: 14 }} formatter={(v) => humanize(String(v))} />}
+        {single && (
+          <Area yAxisId={0} type="monotone" dataKey={config.y_keys[0]} stroke="none" fill={`url(#${hatch})`} fillOpacity={1}
+                activeDot={false} tooltipType="none" />
+        )}
         {config.y_keys.map((k, i) => (
           <Line key={k} yAxisId={axisOf(k)} type="monotone" dataKey={k} stroke={C.series[i % C.series.length]}
                 strokeWidth={2} dot={config.data.length <= 24 ? { r: 2.5 } : false} activeDot={{ r: 4 }} />
         ))}
-      </LineChart>
+      </ComposedChart>
     </ChartFrame>
   );
 }
 
 function BarView({ config }: { config: ChartConfig }) {
   const { kinds, leftKind, rightKind, axisOf } = useSeries(config);
+  const hatch = useSvgId("bar-hatch");
+  const defs = <defs><HatchPattern id={hatch} color={C.graphite} opacity={0.11} wash={0.025} /></defs>;
+  const track = config.y_keys.length === 1 ? ({ fill: `url(#${hatch})`, radius: 8 } as never) : undefined;
 
   // Build each bar's label from every identifying column in the row (e.g.
   // make + model, plus model year when it varies) — values as returned.
@@ -245,7 +247,7 @@ function BarView({ config }: { config: ChartConfig }) {
   const horizontal = data.length > 8 || longest > 14;
   const xKind = labelKey === "__label" ? "text" : kindOf(config.x_key, sampleOf(data, config.x_key));
 
-  const tooltip = <Tooltip cursor={{ fill: "rgba(37, 99, 235, 0.06)" }} content={<SeriesTooltip kinds={kinds} xKind={xKind} />} />;
+  const tooltip = <Tooltip cursor={{ fill: C.cursor }} content={<SeriesTooltip kinds={kinds} xKind={xKind} />} />;
   const legend = config.y_keys.length > 1 && <Legend iconType="square" wrapperStyle={{ fontSize: 14 }} formatter={(v) => humanize(String(v))} />;
   const capped = total > data.length && (
     <p className="px-2 pt-2 text-xs text-ink-muted">
@@ -259,6 +261,7 @@ function BarView({ config }: { config: ChartConfig }) {
       <>
         <ChartFrame height={Math.max(220, data.length * (config.y_keys.length > 1 ? 44 : 30) + 56)}>
           <BarChart data={data} layout="vertical" margin={MARGIN}>
+            {defs}
             <CartesianGrid horizontal={false} stroke={C.grid} />
             <XAxis type="number" tick={AXIS} tickLine={false} axisLine={false}
                    tickFormatter={(v) => formatCompact(v, leftKind)} />
@@ -267,7 +270,7 @@ function BarView({ config }: { config: ChartConfig }) {
             {tooltip}
             {legend}
             {config.y_keys.map((k, i) => (
-              <Bar key={k} dataKey={k} fill={C.series[i % C.series.length]} radius={[0, 3, 3, 0]} maxBarSize={22} />
+              <Bar key={k} dataKey={k} fill={C.series[i % C.series.length]} radius={8} maxBarSize={22} background={track} />
             ))}
           </BarChart>
         </ChartFrame>
@@ -280,6 +283,7 @@ function BarView({ config }: { config: ChartConfig }) {
     <>
       <ChartFrame>
         <BarChart data={data} margin={MARGIN}>
+          {defs}
           <CartesianGrid vertical={false} stroke={C.grid} />
           <XAxis dataKey={labelKey} tick={AXIS} tickLine={false} axisLine={{ stroke: C.grid }} interval={0}
                  tickFormatter={(v) => formatCompact(v, xKind)} />
@@ -292,7 +296,7 @@ function BarView({ config }: { config: ChartConfig }) {
           {tooltip}
           {legend}
           {config.y_keys.map((k, i) => (
-            <Bar key={k} yAxisId={axisOf(k)} dataKey={k} fill={C.series[i % C.series.length]} radius={[3, 3, 0, 0]} maxBarSize={44} />
+            <Bar key={k} yAxisId={axisOf(k)} dataKey={k} fill={C.series[i % C.series.length]} radius={8} maxBarSize={44} background={track} />
           ))}
         </BarChart>
       </ChartFrame>
@@ -315,6 +319,7 @@ function ForecastView({ config, kind }: { config: ChartConfig; kind: ValueKind }
   );
   const firstForecast = data.find((r) => isNumeric(r.forecast))?.[xKey];
   const hasBand = data.some((r) => r.__band);
+  const hatch = useSvgId("forecast-hatch");
 
   const tip = ({ active, payload, label }: TooltipProps<number, string>) => {
     if (!active || !payload?.length) return null;
@@ -331,6 +336,9 @@ function ForecastView({ config, kind }: { config: ChartConfig; kind: ValueKind }
   return (
     <ChartFrame height={320}>
       <ComposedChart data={data} margin={{ ...MARGIN, top: 22 }}>
+        <defs><HatchPattern id={hatch} color={C.graphite} opacity={0.14} /></defs>
+        <Area type="monotone" dataKey="actual" stroke="none" fill={`url(#${hatch})`} fillOpacity={1} activeDot={false}
+              tooltipType="none" legendType="none" isAnimationActive={false} />
         <CartesianGrid vertical={false} stroke={C.grid} />
         <XAxis dataKey={xKey} tick={AXIS} tickLine={false} axisLine={{ stroke: C.grid }}
                tickFormatter={(v) => formatCompact(v, "date")} minTickGap={24} />

@@ -39,7 +39,7 @@ export function OverviewPage({ state, prompts, onAsk }: Props) {
 
   return (
     <PageContainer>
-      <div className="space-y-6">
+      <div className="space-y-4">
         <DashboardHeader data={data} busy={busy} shownPeriod={shownPeriod} onPeriod={choosePeriod} onRefresh={refresh} />
 
         {overview.status === "error" ? (
@@ -66,43 +66,42 @@ export function OverviewPage({ state, prompts, onAsk }: Props) {
               </p>
             )}
 
-            <KpiGrid data={data} loading={loading} />
+            <div className={`grid grid-cols-1 gap-4 ${loading || (data?.period && data.trend) ? "xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : ""}`}>
+              <KpiGrid data={data} loading={loading} />
+              {loading ? (
+                <div className="card h-[460px] animate-pulse" aria-hidden />
+              ) : data?.period && data.trend ? (
+                <div className="min-w-0 animate-fade-up">
+                  <TrendChart trend={data.trend} periodLabel={periodLabel} noun={noun} />
+                </div>
+              ) : null}
+            </div>
 
-            {loading ? (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3" aria-hidden>
-                <div className="card h-[420px] animate-pulse bg-surface lg:col-span-2" />
-                <div className="card h-[420px] animate-pulse bg-surface" />
-              </div>
-            ) : data && data.period ? (
-              <div className="stagger grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {data.trend && (
-                  <div className={`min-w-0 ${data.breakdowns.length ? "lg:col-span-2" : "lg:col-span-3"}`}>
-                    <TrendChart trend={data.trend} periodLabel={periodLabel} noun={noun} />
-                  </div>
-                )}
-                {data.breakdowns[0] && <BreakdownCard breakdown={data.breakdowns[0]} periodLabel={periodLabel} noun={noun} />}
-              </div>
-            ) : data ? (
+            {data && !data.period && (
               <p className="card px-5 py-8 text-center text-sm text-ink-muted">
                 There are no {noun} yet, so trends and rankings are not available.
               </p>
-            ) : null}
+            )}
 
-            <div className="stagger grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="stagger grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {data?.period && data.breakdowns[0] && (
+                <div className="min-w-0 lg:col-span-2">
+                  <BreakdownCard breakdown={data.breakdowns[0]} periodLabel={periodLabel} noun={noun} />
+                </div>
+              )}
               {data?.status ? <StatusCard status={data.status} periodLabel={periodLabel} />
                 : data?.breakdowns[1] ? <BreakdownCard breakdown={data.breakdowns[1]} periodLabel={periodLabel} noun={noun} />
                 : loading ? <div className="card h-72 animate-pulse" aria-hidden /> : null}
-              <div className="min-w-0 lg:col-span-2">
-                <RecentActivity activity={activity} />
-              </div>
             </div>
 
             {data?.status && data.breakdowns[1] && (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <BreakdownCard breakdown={data.breakdowns[1]} periodLabel={periodLabel} noun={noun} />
                 {data.breakdowns[2] && <BreakdownCard breakdown={data.breakdowns[2]} periodLabel={periodLabel} noun={noun} />}
               </div>
             )}
+
+            <RecentActivity activity={activity} />
           </>
         )}
 
@@ -134,7 +133,7 @@ function DashboardHeader({ data, busy, shownPeriod, onPeriod, onRefresh }: {
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <label htmlFor="period" className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
             <CalendarRange className="h-4 w-4" aria-hidden />
             Reporting period
@@ -144,7 +143,7 @@ function DashboardHeader({ data, busy, shownPeriod, onPeriod, onRefresh }: {
             value={shownPeriod ?? ""}
             onChange={(e) => onPeriod(e.target.value)}
             disabled={!data?.periods.length}
-            className="focus-ring h-9 rounded-control border border-line-strong bg-surface px-3 pr-8 text-sm font-medium text-ink disabled:opacity-60"
+            className="focus-ring h-9 rounded-full border border-line-strong bg-surface px-3 pr-8 text-sm font-medium text-ink disabled:opacity-60"
           >
             {!data?.periods.length && <option value="">—</option>}
             {data?.periods.map((p) => (
@@ -208,13 +207,13 @@ function KpiGrid({ data, loading }: { data: OverviewResponse | null; loading: bo
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 content-stretch gap-4 sm:grid-cols-2">
         {[0, 1, 2, 3].map((i) => <MetricCard key={i} label="Loading" icon={Hash} value={null} loading />)}
       </div>
     );
   }
   return (
-    <div className={`stagger grid grid-cols-1 gap-4 sm:grid-cols-2 ${kpis.length >= 5 ? "xl:grid-cols-5" : kpis.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"}`}>
+    <div className="stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 [&>:last-child:nth-child(odd)]:sm:col-span-2">
       {kpis.map((k) => (
         <MetricCard
           key={k.id}
