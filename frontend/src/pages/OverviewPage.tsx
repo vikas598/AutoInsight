@@ -213,7 +213,7 @@ function KpiGrid({ data, loading }: { data: OverviewResponse | null; loading: bo
     );
   }
   return (
-    <div className="stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 [&>:last-child:nth-child(odd)]:sm:col-span-2">
+    <div className="stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2 [&>:last-child:nth-child(odd)]:sm:col-span-2 [&>:last-child:nth-child(odd)]:lg:col-span-1 [&>:last-child:nth-child(odd)]:xl:col-span-2">
       {kpis.map((k) => (
         <MetricCard
           key={k.id}

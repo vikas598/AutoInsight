@@ -15,8 +15,7 @@ interface Props {
 export function WelcomeState({ onAsk, disabled, guide, writesEnabled }: Props) {
   return (
     <section aria-labelledby="welcome-heading" className="stagger mx-auto max-w-3xl py-6 sm:py-10">
-      <p className="eyebrow">AI Analyst</p>
-      <h2 id="welcome-heading" className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-[1.75rem]">
+      <h2 id="welcome-heading" className="text-2xl font-semibold tracking-tight text-ink sm:text-[1.75rem]">
         What would you like to know about {guide.about}?
       </h2>
       <p className="mt-2 max-w-2xl text-[0.9375rem] leading-relaxed text-ink-secondary">

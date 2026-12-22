@@ -2,9 +2,11 @@
 // approve / reject controls. Nothing is executed until the server confirms a
 // decision; the card stays in place (and usable) if that request fails.
 
-import { Check, ChevronDown, ShieldAlert, X } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { DataTable } from "./DataTable";
+import { GateTrack } from "./GateTrack";
 import { Button } from "./ui/Button";
+import type { ReactNode } from "react";
 import { explainFactor, riskBand } from "../lib/actions";
 import { plural } from "../lib/format";
 import type { Assessment, Decision } from "../types";
@@ -21,7 +23,11 @@ interface Props {
   /** Any request is in flight (disables both buttons). */
   disabled: boolean;
   error: string | null;
+  /** Who asked, when and how: shown under the headline. */
+  meta?: ReactNode;
 }
+
+const VERB: Record<string, string> = { INSERT: "added", UPDATE: "updated", DELETE: "deleted" };
 
 const OPERATION_STYLE: Record<string, string> = {
   INSERT: "bg-success-soft text-success",
@@ -29,7 +35,7 @@ const OPERATION_STYLE: Record<string, string> = {
   DELETE: "bg-danger-soft text-danger",
 };
 
-export function ApprovalCard({ assessment, databaseName, canApprove, onDecide, submitting, disabled, error }: Props) {
+export function ApprovalCard({ assessment, databaseName, canApprove, onDecide, submitting, disabled, error, meta }: Props) {
   const { operation, target_table, risk_score, risk_factors,
           preview_columns, preview_rows, affected_rows, sql } = assessment;
 
@@ -42,23 +48,21 @@ export function ApprovalCard({ assessment, databaseName, canApprove, onDecide, s
   return (
     <section
       aria-labelledby="approval-heading"
-      className="animate-scale-in overflow-hidden rounded-card border border-warning/40 bg-surface shadow-card [animation-delay:150ms]"
+      className="animate-scale-in overflow-clip rounded-card border border-line bg-surface shadow-card [animation-delay:150ms]"
     >
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-warning/25 bg-warning-soft px-4 py-3">
-        <div className="flex items-start gap-2.5">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
-          <div>
-            <p className="text-2xs font-semibold uppercase tracking-wider text-warning">
-              Proposed change on {databaseName} · not yet executed
-            </p>
-            <h3 id="approval-heading" className="mt-0.5 text-[0.9375rem] font-semibold text-ink">
-              <span className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-xs ${OPERATION_STYLE[operation] ?? "bg-surface-sunken text-ink-secondary"}`}>
-                {operation}
-              </span>
-              on <code className="font-mono text-[0.875rem]">{target_table}</code>
-              <span className="ml-1 font-normal text-ink-secondary">· {plural(affected_rows, "row")} affected</span>
-            </h3>
-          </div>
+      <header className="space-y-4 border-b border-line px-4 py-4 sm:px-5">
+        <GateTrack outcome="waiting" labels={canApprove ? undefined : ["Proposed", "Safety checks", "Waiting for an admin", "Applied to database"]} />
+        <div>
+          <h3 id="approval-heading" className="font-display text-2xl font-bold leading-tight tracking-tight text-ink">
+            {plural(affected_rows, "row")} would be {VERB[operation] ?? "changed"}
+          </h3>
+          <p className="mt-1.5 text-sm text-ink-secondary">
+            <span className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${OPERATION_STYLE[operation] ?? "bg-surface-sunken text-ink-secondary"}`}>
+              {operation}
+            </span>
+            on <code className="font-mono">{target_table}</code> in {databaseName}. Nothing has been executed.
+          </p>
+          {meta}
         </div>
       </header>
 
@@ -129,7 +133,7 @@ export function ApprovalCard({ assessment, databaseName, canApprove, onDecide, s
         )}
       </div>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-sunken/60 px-4 py-3">
+      <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t-2 border-warning bg-surface px-4 py-3 sm:px-5">
         <p className="text-xs text-ink-muted">
           {canApprove
             ? "The database is unchanged until you approve."

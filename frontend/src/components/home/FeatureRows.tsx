@@ -3,7 +3,7 @@
 // pictures built from made-up data; they call no API and change nothing.
 
 import type { ReactNode } from "react";
-import { ArrowRight, Check, ShieldAlert } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import type { AnalysisKind } from "../../hooks/useInsights";
 import type { RouteId } from "../../navigation";
 import { Reveal } from "../ui/Reveal";
@@ -132,39 +132,6 @@ function AnomalyPreview() {
   );
 }
 
-function ControlPreview() {
-  return (
-    <MockWindow title="AutoInsight · Action Center">
-      <div className="p-5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-warning">
-          <ShieldAlert className="h-4 w-4" aria-hidden />
-          Example proposal, not yet executed
-        </p>
-        <p className="mt-3 text-sm">
-          <span className="mr-2 rounded bg-warning-soft px-1.5 py-0.5 font-mono text-xs font-semibold text-warning">UPDATE</span>
-          on <code className="font-mono">items</code>
-        </p>
-        <pre className="mt-3 overflow-x-auto rounded-xl bg-graphite p-4 font-mono text-xs leading-relaxed text-paper">
-{`UPDATE items
-   SET price = price * 1.05
- WHERE category = 'A'
-   AND status = 'active';`}
-        </pre>
-        <ol className="mt-4 space-y-2 text-sm">
-          {["Checked by the safety pipeline", "Preview of affected rows shown", "Waiting for an admin to approve or reject"].map((step, i) => (
-            <li key={step} className="flex items-center gap-2.5">
-              <span aria-hidden className={`flex h-5 w-5 items-center justify-center rounded-full ${i < 2 ? "bg-primary text-white" : "border-2 border-[#b45309]"}`}>
-                {i < 2 && <Check className="h-3 w-3" />}
-              </span>
-              <span className={i < 2 ? "" : "font-semibold"}>{step}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </MockWindow>
-  );
-}
-
 // ---------------------------------------------------------------------------
 
 type Destination = { route: Exclude<RouteId, "insights"> } | { analysis: AnalysisKind };
@@ -207,13 +174,6 @@ const FEATURES: Feature[] = [
     body: "Surface unusual values for review before they turn into a bigger problem.",
     points: ["Compares several measures together", "Lists the records to check", "Read-only: nothing is altered"],
     action: "Find unusual records", to: { analysis: "anomalies" }, preview: <AnomalyPreview />,
-  },
-  {
-    name: "Controlled operations",
-    title: "No risky change without approval",
-    body: "Proposed data changes pass a safety pipeline. Risky ones wait until an admin approves or rejects them.",
-    points: ["Preview before anything runs", "Approve or reject in one place", "Full audit trail"],
-    action: "Open the Action Center", to: { route: "actions" }, preview: <ControlPreview />,
   },
 ];
 

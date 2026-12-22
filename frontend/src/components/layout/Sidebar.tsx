@@ -93,7 +93,7 @@ export function Sidebar({ active, onNavigate, onHome, backendStatus, onClose, db
                     <span className="absolute inset-y-2 left-0 w-0.5 animate-grow-y rounded-full bg-primary" aria-hidden />
                   )}
                   <Icon
-                    className={`h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110 ${isActive ? "text-white" : "text-navy-300 group-hover:text-white"}`}
+                    className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-white" : "text-navy-300 group-hover:text-white"}`}
                     aria-hidden
                   />
                   {label}

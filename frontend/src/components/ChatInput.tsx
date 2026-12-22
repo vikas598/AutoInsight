@@ -82,7 +82,7 @@ export function ChatInput({ value, onChange, onSend, busy, awaitingApproval, sho
       : null;
 
   return (
-    <div className="shrink-0 border-t border-line bg-surface/95 px-4 pb-4 pt-3 backdrop-blur sm:px-6">
+    <div className="shrink-0 border-t border-line bg-surface px-4 pb-4 pt-3 sm:px-6">
       <div className="mx-auto max-w-3xl">
         {showSuggestions && !awaitingApproval && suggestions.length > 0 && (
           <div className="scrollbar-none -mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1 py-0.5" aria-label="Suggested questions" role="group">

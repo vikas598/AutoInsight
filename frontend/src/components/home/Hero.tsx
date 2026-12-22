@@ -123,7 +123,7 @@ export function Hero() {
         </h1>
 
         <p className="mx-auto mt-6 max-w-xs border-l border-graphite/40 pl-3 text-base font-semibold leading-normal xl:absolute xl:right-10 xl:top-[calc(1.25rem+min(6.2vw,10vh,6.25rem))] xl:m-0 xl:w-[14rem]">
-          Ask your database questions in plain English. No SQL needed.
+          Ask your database in plain English. Nothing risky changes without approval.
         </p>
 
         <div className="mt-auto flex items-end justify-between gap-4 pt-4 text-xs font-semibold uppercase text-graphite/70">

@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import { HomeHeader, type SectionLink } from "../components/home/HomeHeader";
 import { Hero } from "../components/home/Hero";
+import { ChangeGate } from "../components/home/ChangeGate";
 import { DashboardPreview } from "../components/home/DashboardPreview";
 import { FeatureRows } from "../components/home/FeatureRows";
 import { FinalCta, HowItWorks } from "../components/home/ClosingSections";
@@ -11,6 +12,7 @@ import type { AnalysisKind } from "../hooks/useInsights";
 import type { RouteId } from "../navigation";
 
 const SECTIONS: SectionLink[] = [
+  { id: "approval", label: "Approvals" },
   { id: "features", label: "Features" },
   { id: "how-it-works", label: "How it works" },
 ];
@@ -33,6 +35,7 @@ export function HomePage({ onOpen, onOpenAnalysis }: Props) {
       <HomeHeader sections={SECTIONS} onScrollTo={scrollTo} onOpenApp={() => onOpen("overview")} />
       <main>
         <Hero />
+        <ChangeGate onOpen={onOpen} />
         <DashboardPreview />
         <FeatureRows onOpen={onOpen} onOpenAnalysis={onOpenAnalysis} />
         <HowItWorks />

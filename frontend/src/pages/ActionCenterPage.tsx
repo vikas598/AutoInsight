@@ -29,15 +29,9 @@ export function ActionCenterPage({ state, analystSessionIds, databases, canAppro
   return (
     <PageContainer>
       <div className="space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <p className="max-w-2xl text-sm text-ink-secondary">
-            {canApprove
-              ? <>Review data changes proposed by the AI Analyst on any database before they run, and check what happened to past ones.
-                  Every decision is executed on its own database by the server’s safety pipeline and written to the audit log.</>
-              : <>Follow the data changes you asked for: the ones waiting for an admin, and what happened to earlier ones.
-                  Only admins can approve changes.</>}
-          </p>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Summary state={state} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <label className="flex items-center gap-1.5 text-xs text-ink-muted">
               Database
               <select
@@ -53,9 +47,7 @@ export function ActionCenterPage({ state, analystSessionIds, databases, canAppro
               {state.busy ? "Refreshing…" : "Refresh"}
             </Button>
           </div>
-        </header>
-
-        <Summary state={state} />
+        </div>
 
         {state.feedback && <FeedbackBanner feedback={state.feedback} onDismiss={state.dismissFeedback} />}
 
@@ -76,26 +68,28 @@ function Summary({ state }: { state: ActionCenterState }) {
   if (audit.status === "ready") for (const e of audit.data) groups[outcomeOf(e).group] += 1;
   const n = audit.status === "ready" ? audit.data.length : 0;
 
-  const tiles = [
-    ...(pending.status === "ready" ? [{ label: "Awaiting approval", value: pending.data.length, hint: state.dbFilter ? "On this database" : "On every database" }] : []),
+  const counts = [
+    ...(pending.status === "ready" ? [{ label: "awaiting approval", value: pending.data.length }] : []),
     ...(audit.status === "ready" && n > 0 ? [
-      { label: "Executed", value: groups.executed, hint: `In the latest ${plural(n, "audit entry", "audit entries")}` },
-      { label: "Rejected", value: groups.rejected, hint: "Not executed" },
-      { label: "Blocked or failed", value: groups.blocked + groups.failed, hint: "Not executed" },
+      { label: "executed", value: groups.executed },
+      { label: "rejected", value: groups.rejected },
+      { label: "blocked or failed", value: groups.blocked + groups.failed },
     ] : []),
   ];
-  if (!tiles.length) return null;
+  if (!counts.length) return null;
 
   return (
-    <dl className="stagger grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line md:grid-cols-4">
-      {tiles.map((t) => (
-        <div key={t.label} className="bg-surface px-4 py-3">
-          <dt className="text-xs text-ink-muted">{t.label}</dt>
-          <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-ink">{t.value}</dd>
-          <dd className="text-2xs text-ink-muted">{t.hint}</dd>
-        </div>
+    <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-ink-secondary">
+      {counts.map((c) => (
+        <span key={c.label}>
+          <strong className="mr-1.5 font-display text-xl font-bold tabular-nums text-ink">{c.value}</strong>
+          {c.label}
+        </span>
       ))}
-    </dl>
+      {audit.status === "ready" && n > 0 && (
+        <span className="text-xs text-ink-muted">past results: latest {plural(n, "audit entry", "audit entries")}</span>
+      )}
+    </p>
   );
 }
 

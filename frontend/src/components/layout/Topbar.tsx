@@ -44,8 +44,8 @@ export function Topbar({
   const initials = user.name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
   return (
-    <header className="shrink-0 px-4 pt-3 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-[calc(var(--layout-content-max)-4rem)] flex-wrap items-center gap-x-3 gap-y-2">
+    <header className="relative shrink-0 px-4 pt-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-[calc(var(--layout-content-max)-4rem)] flex-wrap items-center gap-x-3 gap-y-2 min-[1100px]:flex-nowrap">
         <button
           type="button"
           onClick={onOpenNav}
@@ -59,18 +59,18 @@ export function Topbar({
           href="#/"
           onClick={(e) => { e.preventDefault(); onHome(); }}
           aria-label="AutoInsight home"
-          className={`focus-ring ${pill} flex h-12 items-center gap-2.5 pl-2 pr-2 sm:pr-4`}
+          className={`focus-ring ${pill} flex h-12 shrink-0 items-center gap-2.5 px-2 min-[1500px]:pr-4`}
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary">
             <Gauge className="h-[18px] w-[18px] text-white" aria-hidden />
           </span>
-          <span className="hidden font-display text-base font-bold tracking-tight text-ink sm:inline">
+          <span className="hidden font-display text-base font-bold tracking-tight text-ink sm:inline min-[1100px]:hidden min-[1500px]:inline">
             Auto<span className="text-primary-hover">Insight</span>
           </span>
         </a>
 
         {/* Its own row until there is room beside the brand and account */}
-        <nav aria-label="Primary" className="order-last hidden w-full md:block min-[1500px]:order-none min-[1500px]:w-auto">
+        <nav aria-label="Primary" className="order-last hidden w-full md:block min-[1100px]:order-none min-[1100px]:w-auto min-[1100px]:min-w-0">
           <ul className={`scrollbar-none flex w-fit max-w-full gap-1 overflow-x-auto p-1 ${pill}`}>
             {NAV_ITEMS.filter((item) => !item.adminOnly || user.role === "admin").map(({ id, label }) => {
               const isActive = id === active;
@@ -80,7 +80,7 @@ export function Topbar({
                     href={hrefFor(id, dbId)}
                     onClick={(e) => { e.preventDefault(); onNavigate(id); }}
                     aria-current={isActive ? "page" : undefined}
-                    className={`focus-ring flex h-10 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors ${
+                    className={`focus-ring flex h-10 items-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors min-[1500px]:px-4 ${
                       isActive ? "bg-graphite text-paper" : "text-ink-secondary hover:bg-surface-sunken hover:text-ink"
                     }`}
                   >
@@ -105,7 +105,7 @@ export function Topbar({
               <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface ${status.dot}`} aria-hidden />
               <span className="sr-only" role="status">{status.label}</span>
             </span>
-            <span className="hidden min-w-0 leading-tight lg:block">
+            <span className="hidden min-w-0 leading-tight min-[1500px]:block">
               <span className="block max-w-[10rem] truncate text-sm font-semibold text-ink">{user.name}</span>
               <span className="block text-2xs text-ink-muted">{user.role === "admin" ? "Admin" : "Analyst"}</span>
             </span>
@@ -122,9 +122,9 @@ export function Topbar({
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[calc(var(--layout-content-max)-4rem)] flex-wrap items-end justify-between gap-3 pb-1 pt-4">
-        <div className="min-w-0">
-          <h1 className="truncate font-display text-2xl font-bold tracking-tight text-ink">{title}</h1>
+      <div className="mx-auto flex w-full max-w-[calc(var(--layout-content-max)-4rem)] flex-wrap items-center justify-between gap-3 pb-1 pt-3">
+        <div className="flex min-w-0 flex-1 items-baseline gap-3">
+          <h1 className="shrink-0 font-display text-xl font-bold tracking-tight text-ink">{title}</h1>
           <p className="hidden truncate text-xs text-ink-muted sm:block">{description}</p>
         </div>
         <div ref={slotRef} className="flex shrink-0 items-center gap-2 empty:hidden" />

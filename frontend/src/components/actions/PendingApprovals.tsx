@@ -153,29 +153,7 @@ function ReviewPanel({ item, db, canApprove, fromAnalyst, submitting, disabled, 
   };
 
   return (
-    <article aria-labelledby="review-heading" className="space-y-3">
-      <div className="card px-5 py-4">
-        <p className="eyebrow">Review</p>
-        <h3 id="review-heading" className="mt-1 text-lg font-semibold text-ink">{describeChange(a)}</h3>
-        {item.user_query && (
-          <p className="mt-1 text-sm text-ink-secondary">
-            Requested as: <q className="text-ink">{item.user_query}</q>
-          </p>
-        )}
-        <dl className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-          <div><dt className="sr-only">Database</dt><dd><DbBadge connection={db} fallback={dbName} size="md" /></dd></div>
-          {item.requested_by && (
-            <div><dt className="inline text-ink-muted">Requested by </dt><dd className="inline text-ink">{item.requested_by}</dd></div>
-          )}
-          <div><dt className="inline text-ink-muted">Proposed </dt><dd className="inline text-ink">{when(item.proposed_at)}</dd></div>
-          <div>
-            <dt className="inline text-ink-muted">Reference </dt>
-            <dd className="inline font-mono text-ink" title={item.session_id}>{item.session_id.slice(0, 8)}</dd>
-          </div>
-          {fromAnalyst && <div className="font-medium text-primary">From your current AI Analyst conversation</div>}
-        </dl>
-      </div>
-
+    <article aria-labelledby="approval-heading" className="space-y-3">
       <ApprovalCard
         assessment={a}
         databaseName={dbName}
@@ -184,6 +162,23 @@ function ReviewPanel({ item, db, canApprove, fromAnalyst, submitting, disabled, 
         submitting={submitting}
         disabled={disabled}
         error={null}
+        meta={
+          <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+            {item.user_query && (
+              <div className="w-full text-sm text-ink-secondary"><dt className="inline">Requested as </dt><dd className="inline text-ink"><q>{item.user_query}</q></dd></div>
+            )}
+            <div><dt className="sr-only">Database</dt><dd><DbBadge connection={db} fallback={dbName} size="md" /></dd></div>
+            {item.requested_by && (
+              <div><dt className="inline text-ink-muted">Requested by </dt><dd className="inline text-ink">{item.requested_by}</dd></div>
+            )}
+            <div><dt className="inline text-ink-muted">Proposed </dt><dd className="inline text-ink">{when(item.proposed_at)}</dd></div>
+            <div>
+              <dt className="inline text-ink-muted">Reference </dt>
+              <dd className="inline font-mono text-ink" title={item.session_id}>{item.session_id.slice(0, 8)}</dd>
+            </div>
+            {fromAnalyst && <div className="font-medium text-primary">From your current AI Analyst conversation</div>}
+          </dl>
+        }
       />
 
       <ConfirmDialog
