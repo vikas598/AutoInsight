@@ -41,6 +41,7 @@ AutoInsight/
 │   │   ├── llm.py               # provider-agnostic LLM client
 │   │   └── .env.example         # template for your .env
 │   ├── test/                    # test scripts (see section 5)
+│   ├── eval/                    # SQL-agent accuracy evaluation: gold questions + runner (see section 6)
 │   ├── data/                    # app store and encryption key (created at runtime, git-ignored)
 │   ├── logs/                    # audit.jsonl — append-only audit trail (git-ignored)
 │   ├── reports/                 # generated PDF reports (git-ignored)
@@ -54,7 +55,7 @@ AutoInsight/
 │   ├── setup_sample.py          # loads the Chinook sample, to try a database AutoInsight has never seen
 │   └── verify_seed_data.py      # checks the generated data without a database
 ├── docs/DEMO.md                 # a 10-minute demo script
-├── frontend/                    # React + Vite app (dev server on :5173)
+├── frontend/                    # React + Vite app (dev server on :5173); vercel.json for deployment
 ├── pyproject.toml / uv.lock     # Python dependencies (uv)
 └── README.md
 ```
@@ -245,12 +246,11 @@ This creates `.venv/` from `uv.lock`, using Python 3.12.
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
-pip install -r backend/requirements.txt statsmodels matplotlib
+pip install -r backend/requirements.txt
 ```
 
-`prophet` and `pmdarima` appear in the requirements, but the app doesn't use them. Forecasting runs on
-statsmodels SARIMA/ARIMA. These two packages often fail to build on Windows. If that happens, delete their lines
-from `requirements.txt` and install again.
+`requirements.txt` includes everything the app uses, including `statsmodels` (forecasting runs on SARIMA/ARIMA) and
+`matplotlib`. `prophet` and `pmdarima` are not needed.
 
 Check that the database connection works. This script looks for `.env` in `database/` and the project root, but not
 in `backend/`, so if your `.env` is in `backend/`, copy it to one of those places first:
@@ -306,7 +306,7 @@ Every page except the homepage needs an account. Open the app and choose **Creat
   logout; repeated wrong passwords are locked out for a while. Set `COOKIE_SECURE=true` in `.env` when the app is
   served over HTTPS.
 
-### 4.1 Working with several databases
+### 4.2 Working with several databases
 
 Up to five databases can be connected at once, and you switch between them from the top bar or the sidebar's
 **Databases** list. On first start only the car dealership is connected. Use **Connect or manage** to connect the
@@ -389,6 +389,43 @@ DELETE FROM leads WHERE notes LIKE 'test-%';
 ```
 
 You can also reseed from scratch (see [1.6](#16-resetting--re-seeding)).
+
+---
+
+## 6. Evaluating the SQL agent
+
+`backend/eval/` measures execution accuracy of the SQL agent on the dealership database. `dealership_gold.json`
+holds questions with hand-written reference SQL; a question counts as correct when the agent's result set matches
+the reference's (columns matched by value, numbers within a small tolerance, row order ignored unless the question
+is marked `ordered`). It calls the LLM, so it needs the `.env` from section 2 and the seeded dealership database.
+Run it from `backend/` with the virtualenv active:
+
+```bash
+python eval/run_eval.py                 # one run over all gold questions
+python eval/run_eval.py --runs 3        # repeat (LLM output varies) and report the mean
+python eval/run_eval.py --ids Q06 Q17   # only these questions
+python eval/run_eval.py --check-gold    # just verify every gold query runs
+```
+
+---
+
+## 7. Deployment
+
+The app can be hosted with the frontend on Vercel and the backend on Render (or any host that runs
+`python run_api.py`), against a hosted PostgreSQL database.
+
+- **Frontend:** deploy `frontend/` to Vercel. [frontend/vercel.json](frontend/vercel.json) rewrites `/api/*` to the
+  backend's URL (edit the `destination` to your own backend) and sends every other path to `index.html`, so the
+  single-page app's routes work on refresh.
+- **Backend:** set the variables from section 2 as environment variables on the host (`DATABASE_URL_READ`,
+  `DATABASE_URL_WRITE`, `FERNET_KEY`, `LLM_*`), and `COOKIE_SECURE=true`, since the site is served over HTTPS. Install
+  with `pip install -r backend/requirements.txt`. `backend/data/` (the app store and key) is git-ignored and
+  created at runtime, so use persistent storage if accounts and history must survive restarts.
+- **Database:** the built-in demo databases are created on the hosted server by `database/setup_demo.py`, which now
+  connects with `sslmode=require` (what most hosted PostgreSQL services expect). A local server without SSL will
+  refuse that: remove `sslmode="require"` from `connect()` in `setup_demo.py` for a local setup.
+- The backend connects with the `postgresql+psycopg2` driver for the two URLs and strips stray whitespace from
+  them, so a plain `postgresql://…` URL pasted into the host's settings works.
 
 ---
 
