@@ -180,7 +180,8 @@ class ConnectionRegistry:
         read_env, write_env = os.environ.get("DATABASE_URL_READ"), os.environ.get("DATABASE_URL_WRITE")
         if not read_env or not write_env:
             raise RuntimeError("DATABASE_URL_READ and DATABASE_URL_WRITE must be set in .env")
-        read_base, write_base = make_url(read_env), make_url(write_env)
+        read_base = make_url(read_env.strip()).set(drivername="postgresql+psycopg2")
+        write_base = make_url(write_env.strip()).set(drivername="postgresql+psycopg2")
         out: dict[str, _Entry] = {}
         for spec in json.loads(BUILTIN_FILE.read_text(encoding="utf-8"))["connections"]:
             read_url = read_base.set(database=spec["database"])
